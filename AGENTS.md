@@ -21,7 +21,6 @@ Every wrapper also mounts the working directory: at `/work` for `claude-code-cli
 
 **`yq`** runs the official `mikefarah/yq` image, with two exceptions to the rules below:
 - **Tag `4`, not `major.minor`.** The image publishes only `4` and full `4.x.y` tags, so the pin is the major version. The `base` check therefore adopts new minor releases as well as patches. A new major is still a hand edit.
-- **It runs as the image's non-root `USER yq`.** It passes no `--user`, as the rule requires, but the image doesn't run as root the way the rule assumes. Because mounts are root-owned inside the guest, yq can likely read files but not write them, so `yq -i` is expected to fail. This was chosen deliberately to leave the image's user alone. Switching to `--user root` would allow writes, and would be a documented exception to the no-`--user` rule.
 - `-w /data` overrides the image's `/workdir`.
 
 **`gpg` and `git-secret` share one image**, `docklet/gpg`, so git-secret always runs the exact gpg the `gpg` wrapper runs, against a `gpg` keyring.
@@ -109,7 +108,12 @@ Preserve this structure when adding or editing a wrapper:
      [ -t 0 ] && [ -t 1 ] && tty_flag="-it"
      ```
      A TTY turns output newlines into CRLF, so checking stdin alone would corrupt `tool args > out` typed at a terminal. Plain `-it` is an exception, only for tools that can't work without a terminal; say why in a comment.
-   - **Never pass `--user`, and don't bake a non-root `USER` into an image.** `container` presents bind mounts as root-owned inside the guest and has no UID mapping yet ([apple/container#165](https://github.com/apple/container/issues/165)), so a non-root process couldn't write to its own mounts. Files written by root in the container still come back owned by the macOS user.
+   - **Never pass `--user`, and don't bake a non-root `USER` into an image.** This is a consistency rule: every wrapper runs as the image's default user, which is root for every image docklet builds. Files written by root in the container still come back owned by the macOS user. An official image that bakes in its own non-root user keeps it (see `yq`).
+     - **What's known about users and mounts** (checked 2026-09-30):
+       - `container run` has `-u, --user <name|uid[:gid]>`, `--uid` and `--gid` ([command reference](https://github.com/apple/container/blob/main/docs/command-reference.md)).
+       - There's no UID/GID mapping for bind mounts. That's an open feature request, [apple/container#165](https://github.com/apple/container/issues/165), with no maintainer response.
+       - Apple doesn't document how mounted files' ownership appears inside the container.
+     - **Don't claim that a non-root user can't write to a mount.** Nothing documents that, and the `yq` image's non-root `USER yq` was tested writing with `yq -i` and succeeded. An earlier version of this rule stated that claim as fact. How ownership appears inside the guest (e.g. `ls -ln /data`) hasn't been checked.
 
 ## Choosing an image
 

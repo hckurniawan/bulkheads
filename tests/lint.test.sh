@@ -50,6 +50,22 @@ test_example_source_uses_only_public_api() {
 		|| fail "examples/source refers to the core bin/"
 }
 
+test_container_run_carries_the_three_flags() {
+	# Every `container run` takes ${tty_flag}, --init and --rm (AGENTS.md, The wrapper
+	# pattern). A wrapper that hands off to another wrapper has no such line to check.
+	local f line flag
+	for f in "${REPO_DIR}"/bin/* "${REPO_DIR}"/examples/source/bin/*; do
+		while IFS= read -r line; do
+			for flag in '${tty_flag}' '--init' '--rm'; do
+				case "${line}" in
+					*"${flag}"*) ;;
+					*) fail "${f##*/}: container run without ${flag}: ${line}" ;;
+				esac
+			done
+		done < <(grep -n '^[^#]*container run ' "${f}" || true)
+	done
+}
+
 test_internal_functions_are_marked() {
 	local f line prev
 	for f in "${REPO_DIR}"/lib/*.sh; do

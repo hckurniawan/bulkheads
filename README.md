@@ -46,6 +46,7 @@ More wrappers will be added over time.
 | `claude` | Anthropic's Claude Code CLI, the AI coding assistant. | Settings and history |
 | `git-secret` | [git-secret](https://sobolevn.me/git-secret/): encrypts secret files inside a git repository with GPG. | Uses a `gpg` keyring ([docs/gpg.md](docs/gpg.md)) |
 | `gpg` | [GnuPG](https://gnupg.org/): encrypts, decrypts and signs files, and manages keys. | Keyring |
+| `opencode` | [OpenCode](https://opencode.ai/): the open-source AI coding agent, from the official image. | Settings, credentials and sessions |
 | `terraform` | HashiCorp Terraform, from the official image. | Nothing |
 | `unrar` | RARLAB's UnRAR: lists, tests and extracts RAR archives. | Nothing |
 | `yq` | [yq](https://mikefarah.gitbook.io/yq/): reads, queries and converts YAML, JSON and XML, from the official image. | Nothing |

@@ -13,8 +13,9 @@ BULKHEAD_HOME="$(bulkhead home)" || { echo "bulkhead not found on PATH; install 
 # means bumping this tag by hand.
 ALPINE_IMAGE="alpine:3.24.2"
 
-# unrar release, and the SHA-256 of its GitHub source tarball. Moving to a newer
-# release means bumping both by hand.
+# unrar release, and the SHA-256 of its GitHub source tarball. The tarball comes from
+# hckurniawan/unrar, a mirror of RARLAB's source, so a new release has to be tagged there
+# first. Moving to it then means bumping both values by hand.
 UNRAR_VERSION="7.3.1"
 UNRAR_SHA256="fb433f69340d440d2dbb32598669f617b004bb84e91f740190b0a8df54e2d388"
 

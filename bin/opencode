@@ -1,0 +1,70 @@
+#!/bin/bash
+# Wrapper that runs OpenCode inside a throwaway container using the official image,
+# keeping its settings, credentials and sessions between runs.
+set -e
+
+# Locate the bulkhead clone via the installed `bulkhead` manager (must be on PATH)
+# so the shared lib can be sourced. Hard requirement — no local fallback.
+BULKHEAD_HOME="$(bulkhead home)" || { echo "bulkhead not found on PATH; install bulkhead first" >&2; exit 1; }
+. "${BULKHEAD_HOME}/lib/common.sh"
+
+# Official image the wrapper runs OpenCode in. It lives on GitHub's registry, not Docker
+# Hub, which bulkhead's digest check can't query, so a moving tag couldn't be tracked.
+# The pin is therefore an exact release and moving to a newer one is a hand edit.
+IMAGE="ghcr.io/anomalyco/opencode:2.0.32"
+
+# DATA_DIR holds OpenCode's persistent state. data_dir derives it from the invoked
+# name, so symlinking this script under a different name produces a fully isolated
+# setup, allowing several independent OpenCode identities from the same wrapper.
+#   config/  is mounted as ~/.config/opencode      (opencode.json, cli.json, service.json)
+#   data/    is mounted as ~/.local/share/opencode (credentials, the session database, logs)
+# The state directory (~/.local/state/opencode) only records the background service
+# the CLI started, which doesn't outlive the container, so it isn't kept.
+DATA_DIR="$(data_dir)"
+
+# The official image is pulled, not built: `container run` fetches a missing image
+# itself, so there is nothing to do here but say so.
+pull() {
+	log_info "Pulling ${IMAGE}..."
+}
+
+# Runs OpenCode in the official container, mounting the current directory.
+main() {
+	# `update` before the first `--` is ours; everything else goes to the tool.
+	args_parse update "$@"
+
+	container_require
+
+	if [ "${ARGS_COMMAND}" = "update" ]; then
+		image_update "${IMAGE}" "a fresh copy of OpenCode ${IMAGE##*:}" || exit 1
+		exit 0
+	fi
+
+	mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/data"
+
+	# The tag is an exact release, so the image only needs pulling when it is missing.
+	# `opencode update` removes it so the next run pulls it again.
+	image_needs_build "${IMAGE}" missing && pull
+
+	# Allocate a TTY only when both stdin and stdout are one, so redirected output
+	# doesn't get CRLF newlines. The default command is a full-screen TUI and needs
+	# one; `opencode run <prompt>` works without.
+	tty_flag="-i"
+	[ -t 0 ] && [ -t 1 ] && tty_flag="-it"
+
+	log_info "Running OpenCode in a container, mounting the current directory as /data..."
+
+	# No --user: the image has no USER, so OpenCode runs as root, and files it writes
+	# come back owned by the invoking macOS user. The image sets no HOME either, so it
+	# is pinned to /root, where the two state folders are mounted at OpenCode's default
+	# locations.
+	container run ${tty_flag} --init --rm \
+		-e HOME=/root \
+		-v "${DATA_DIR}/config:/root/.config/opencode" \
+		-v "${DATA_DIR}/data:/root/.local/share/opencode" \
+		-v "$( pwd ):/data" \
+		-w /data \
+		"${IMAGE}" "${FORWARD_ARGS[@]}"
+}
+
+main "$@"

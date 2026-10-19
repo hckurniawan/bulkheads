@@ -44,8 +44,10 @@ IMAGE="bulkhead/gpg"
 #
 # The entrypoint creates /run/user/0, then execs the tool named by its first argument.
 # When that directory exists, GnuPG puts all its sockets (gpg-agent, dirmngr, keyboxd)
-# under /run/user/0/gnupg instead of the home directory, which is a bind mount. It is
-# created at run time rather than baked in, in case /run is a fresh tmpfs at start.
+# under /run/user/0/gnupg instead of the home directory, which is a bind mount. This
+# replaces per-socket %Assuan% redirect files, which would miss sockets and leave files
+# in the keyring folder. The directory is created at run time rather than baked in, in
+# case /run is a fresh tmpfs at start.
 build() {
 	log_info "Building image..."
 	image_build "${IMAGE}" <<-EOF

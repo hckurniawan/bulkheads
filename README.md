@@ -44,6 +44,7 @@ More wrappers will be added over time.
 | Wrapper | Purpose | Keeps data |
 |---|---|---|
 | `claude` | Anthropic's Claude Code CLI, the AI coding assistant. | Settings and history |
+| `composer-2.10` | [Composer](https://getcomposer.org/): PHP's dependency manager, from the official image. | Download cache, global config and `auth.json` |
 | `git-secret` | [git-secret](https://sobolevn.me/git-secret/): encrypts secret files inside a git repository with GPG. | Uses a `gpg` keyring ([docs/gpg.md](docs/gpg.md)) |
 | `gpg` | [GnuPG](https://gnupg.org/): encrypts, decrypts and signs files, and manages keys. | Keyring |
 | `opencode` | [OpenCode](https://opencode.ai/): the open-source AI coding agent, from the official image. | Settings, credentials and sessions |

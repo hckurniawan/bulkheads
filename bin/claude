@@ -40,7 +40,7 @@ build() {
 		RUN   	wget -O /etc/apk/keys/claude-code.rsa.pub \\
 					https://downloads.claude.ai/keys/claude-code.rsa.pub \\
 				&& echo "https://downloads.claude.ai/claude-code/apk/latest" >> /etc/apk/repositories \\
-				&& apk add tzdata claude-code jq bash git python3 imagemagick curl \\
+				&& apk add tzdata claude-code jq yq bash git python3 imagemagick curl make \\
 				&& rm -rf /var/cache/apk/*
 		ENTRYPOINT ["claude"]
 	EOF

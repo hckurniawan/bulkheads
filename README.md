@@ -20,14 +20,22 @@ Or clone the repository and run `make install` (or `./install.sh`) in it. The cl
 
 The installer puts the `bulkhead` manager in `~/.local/bin`. If `~/.local/bin` isn't on your `PATH` yet, it prints the line to add to your shell profile.
 
+For tab completion of `bulkhead`'s commands, wrappers and sources, add one line to your shell profile, after `compinit` in zsh. `bulkhead completion` prints the line for your shell and the file it goes in:
+
+```bash
+eval "$(bulkhead completion zsh)"    # or: eval "$(bulkhead completion bash)"
+```
+
 ## Usage
 
 ```bash
-bulkhead help                              # list commands and available wrappers
+bulkhead help                              # list commands, installed and available wrappers
 bulkhead add claude                        # add a wrapper to ~/.local/bin
 bulkhead add claude claude-work            # add it under an alias, with separate data
 bulkhead rm claude-work                    # remove a wrapper (its data is kept)
+bulkhead ls                                # list the wrappers you've added (-a: every wrapper)
 bulkhead update                            # pull the latest wrapper scripts (and every source)
+
 bulkhead version                           # print the bulkhead version
 ```
 

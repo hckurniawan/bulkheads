@@ -67,12 +67,24 @@ test_container_run_carries_the_three_flags() {
 }
 
 test_internal_functions_are_marked() {
-	local f line prev
+	# A heredoc body isn't a definition: lib/_completion.sh emits shell functions as
+	# text, so lines between a `<<WORD` and its WORD are skipped.
+	local f line prev heredoc
 	for f in "${REPO_DIR}"/lib/*.sh; do
 		prev=""
+		heredoc=""
 		while IFS= read -r line; do
+			if [ -n "${heredoc}" ]; then
+				[ "${line}" != "${heredoc}" ] || heredoc=""
+				prev="${line}"
+				continue
+			fi
 			case "${line}" in
+				*"<<"*)
+					heredoc="$(printf '%s\n' "${line}" | sed -n "s/.*<<-*['\"]*\([A-Za-z_][A-Za-z_]*\)['\"]*.*/\1/p")"
+					;;
 				_[a-z]*"() {"*)
+
 					case "${prev}" in
 						"# Internal:"*) ;;
 						*) fail "${f##*/}: ${line%%(*} has no '# Internal:' line above it" ;;

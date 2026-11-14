@@ -22,10 +22,12 @@ REPO_DIR="$(cd -P "${BIN_DIR}/.." && pwd)"
 INVOKED_BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 
 # core.sh is inert to source and holds BULKHEAD_VERSION, BULKHEAD_SOURCES_DIR and the
-# source compatibility helpers, so they are defined in one place. _deps.sh is the
-# manager-only part that reads wrappers' `# bulkhead-needs:` headers.
+# source compatibility helpers, so they are defined in one place. _deps.sh and
+# _completion.sh are manager-only parts: one reads wrappers' `# bulkhead-needs:`
+# headers, the other holds the shell completion shims.
 . "${REPO_DIR}/lib/core.sh"
 . "${REPO_DIR}/lib/_deps.sh"
+. "${REPO_DIR}/lib/_completion.sh"
 
 # Lists the wrapper names in one bin/ directory, one per line, sorted.
 _list_wrappers() {
@@ -54,20 +56,19 @@ _require_valid_name() {
 	esac
 }
 
-# Reports whether a source is usable with this bulkhead, printing a one-word status:
-# "ok", "incompatible (needs X.Y)" or "invalid (no bulkhead-source manifest)".
-# Returns 0 only for "ok".
+# Reports whether a source is usable with this bulkhead. Returns 0, printing nothing,
+# when it is. Otherwise returns 1 and prints what's wrong, worded to follow the source's
+# name: "requires bulkhead X.Y, this is A.B.C" or "has no valid bulkhead-source manifest".
 _source_status() {
 	local required
 	if ! required="$(_bulkhead_source_requires "${BULKHEAD_SOURCES_DIR}/$1")"; then
-		echo "invalid (no valid bulkhead-source manifest)"
+		echo "has no valid bulkhead-source manifest"
 		return 1
 	fi
 	if ! _bulkhead_version_satisfies "${required}"; then
-		echo "incompatible (needs ${required})"
+		echo "requires bulkhead ${required}, this is ${BULKHEAD_VERSION}"
 		return 1
 	fi
-	echo "ok (needs ${required})"
 }
 
 # Resolves `<name>`, `<source>/<name>` or `core/<name>` to a wrapper's path and prints
@@ -146,6 +147,83 @@ _links_into() {
 	done
 }
 
+# Prints where a link's target comes from, as `core/<name>` for a file in this clone's
+# bin/ or `<source>/<name>` for one exactly at a source's bin/<name>. Returns 1, printing
+# nothing, for anything else, including the manager itself. This is the one test that
+# decides what `rm` may delete and what `ls` lists, so neither ever touches a file or a
+# link bulkhead didn't make.
+_link_origin() {
+	local rest
+	case "$1" in
+		"${BIN_DIR}"/bulkhead)
+			return 1
+			;;
+		"${BIN_DIR}"/*)
+			rest="${1#"${BIN_DIR}/"}"
+			case "${rest}" in "" | */*) return 1 ;; esac
+			printf 'core/%s\n' "${rest}"
+			;;
+		"${BULKHEAD_SOURCES_DIR}"/*/bin/*)
+			# The glob's * also matches slashes, so check the shape is exactly
+			# <source>/bin/<name>.
+			rest="${1#"${BULKHEAD_SOURCES_DIR}/"}"
+			case "${rest}" in
+				*/*/bin/* | */bin/*/* | */bin/) return 1 ;;
+			esac
+			printf '%s/%s\n' "${rest%%/*}" "${rest##*/}"
+			;;
+		*)
+			return 1
+			;;
+	esac
+}
+
+# Prints the wrapper links in INVOKED_BIN_DIR, sorted, one per line as `<link>\t<origin>`
+# with the origin as _link_origin gives it. Links that aren't wrappers are left out.
+_linked_wrappers() {
+	local link origin
+	for link in "${INVOKED_BIN_DIR}"/*; do
+		[ -h "${link}" ] || continue
+		origin="$(_link_origin "$(readlink "${link}")")" || continue
+		printf '%s\t%s\n' "${link##*/}" "${origin}"
+	done
+}
+
+# Prints every wrapper `add` accepts, core first and then each source, one per line as
+# `<spec>\t<links>`. The spec is the bare name when only one place has it, otherwise
+# the qualified `core/<name>` or `<source>/<name>` that `add` then requires. The links
+# are the names it's linked under in INVOKED_BIN_DIR, space-separated, or `-`.
+_available_wrappers() {
+	local origins origin other name source count spec linked links link link_origin
+	origins=()
+	while IFS= read -r name; do
+		origins+=("core/${name}")
+	done < <(_list_wrappers "${BIN_DIR}")
+	while IFS= read -r source; do
+		while IFS= read -r name; do
+			origins+=("${source}/${name}")
+		done < <(_list_wrappers "${BULKHEAD_SOURCES_DIR}/${source}/bin")
+	done < <(_list_sources)
+	[ "${#origins[@]}" -gt 0 ] || return 0
+	linked="$(_linked_wrappers)"
+
+	for origin in "${origins[@]}"; do
+		name="${origin#*/}"
+		count=0
+		for other in "${origins[@]}"; do
+			[ "${other#*/}" != "${name}" ] || count=$((count + 1))
+		done
+		spec="${name}"
+		[ "${count}" -le 1 ] || spec="${origin}"
+
+		links=""
+		while IFS="$(printf '\t')" read -r link link_origin; do
+			[ "${link_origin}" != "${origin}" ] || links="${links:+${links} }${link}"
+		done <<< "${linked}"
+		printf '%s\t%s\n' "${spec}" "${links:--}"
+	done
+}
+
 # Splits a command's arguments into -y/--yes, which sets ASSUME_YES=1, and the rest,
 # which go into POSITIONAL in order. The flag is accepted anywhere among the arguments.
 _take_yes() {
@@ -195,7 +273,7 @@ _require_compatible() {
 			source="${1#"${BULKHEAD_SOURCES_DIR}/"}"
 			source="${source%%/*}"
 			if ! status="$(_source_status "${source}")"; then
-				echo "Error: source '${source}' is ${status}; this is bulkhead ${BULKHEAD_VERSION}" >&2
+				echo "Error: source '${source}' ${status}" >&2
 				exit 1
 			fi
 			;;
@@ -256,11 +334,11 @@ cmd_source() {
 				exit 1
 			fi
 			if ! status="$(_source_status "${name}")"; then
-				echo "Error: source '${name}' is ${status}; this is bulkhead ${BULKHEAD_VERSION}" >&2
+				echo "Error: source '${name}' ${status}" >&2
 				rm -rf "${dir}"
 				exit 1
 			fi
-			echo "Added source '${name}': ${status}"
+			echo "Added source '${name}'"
 			echo "Wrappers:"
 			_list_wrappers "${dir}/bin" | sed 's/^/  /'
 			;;
@@ -303,7 +381,9 @@ cmd_source() {
 				return 0
 			fi
 			while IFS= read -r name; do
+				# A column needs a value, so a usable source says ok here.
 				status="$(_source_status "${name}" || true)"
+				status="${status:-ok}"
 				remote="$(git -C "${BULKHEAD_SOURCES_DIR}/${name}" remote get-url origin 2>/dev/null || echo '?')"
 				printf '%s\t%s\t%s\n' "${name}" "${status}" "${remote}"
 			done < <(_list_sources)
@@ -315,6 +395,160 @@ cmd_source() {
 			exit 1
 			;;
 	esac
+}
+
+# `bulkhead ls [-a]`: lists the wrappers linked in INVOKED_BIN_DIR with where each comes
+# from, or with -a every wrapper `add` accepts with what it's linked as.
+cmd_ls() {
+	local all arg out
+	all=0
+	for arg in "$@"; do
+		case "${arg}" in
+			-a | --all) all=1 ;;
+			*)
+				echo "Usage: bulkhead ls [-a]" >&2
+				exit 1
+				;;
+		esac
+	done
+
+	if [ "${all}" -eq 1 ]; then
+		_available_wrappers
+		return 0
+	fi
+	out="$(_linked_wrappers)"
+	if [ -z "${out}" ]; then
+		echo "No wrappers linked in $(_display_path "${INVOKED_BIN_DIR}"). Add one with: bulkhead add <name>"
+		return 0
+	fi
+	printf '%s\n' "${out}"
+}
+
+# `bulkhead completion` with no shell: prints the line that loads completion for the
+# shell named by $SHELL, under a comment saying which profile it goes in. Nothing is
+# written anywhere: the profile is the user's. The output is itself valid shell, so it
+# can be pasted into the profile as it is, and an `eval` of it by mistake still works.
+# An unsupported shell is an error.
+cmd_completion_hint() {
+	local shell profile
+	shell="${SHELL##*/}"
+	case "${shell}" in
+		zsh)
+			profile="$(_display_path "${ZDOTDIR:-${HOME}}/.zshrc")"
+			echo "# bulkhead tab completion: add to ${profile}, after compinit, then open a new shell."
+			;;
+		bash)
+			profile="$(_display_path "${HOME}/.bash_profile")"
+			echo "# bulkhead tab completion: add to ${profile}, then open a new shell."
+			;;
+		*)
+			echo "Error: no completion for your shell '${shell}'; bash and zsh are supported" >&2
+			echo "Usage: bulkhead completion [bash|zsh]" >&2
+			exit 1
+			;;
+	esac
+	printf 'eval "$(bulkhead completion %s)"\n' "${shell}"
+}
+
+# `bulkhead __complete <word>...`: the back end of the shell completion shims, which
+# is why it's left out of help. The words are everything typed after `bulkhead`, the
+# last being the word under the cursor (empty when nothing has been typed there yet).
+# It prints every candidate for that position, one per line, and leaves matching them
+# against the typed prefix to the shell. Flags are offered only once the word starts
+# with `-`, so they don't crowd the names. It never fails: a position with nothing to
+# offer prints nothing.
+cmd_complete() {
+	local cur cmd npos i
+	[ "$#" -gt 0 ] || set -- ""
+	cur="${!#}"
+	cmd="$1"
+
+	if [ "$#" -eq 1 ]; then
+		printf '%s\n' help version home update ls add rm source completion
+		return 0
+	fi
+
+	# The positional arguments before the current word, not counting -y/--yes, which
+	# `add` and `rm` accept anywhere.
+	npos=0
+	i=2
+	while [ "${i}" -lt "$#" ]; do
+		case "${!i}" in
+			-y | --yes) ;;
+			*) npos=$((npos + 1)) ;;
+		esac
+		i=$((i + 1))
+	done
+
+	case "${cmd}" in
+		add)
+			case "${cur}" in -*) printf '%s\n' -y --yes; return 0 ;; esac
+			[ "${npos}" -ne 0 ] || _available_wrappers | cut -f1
+			;;
+		rm)
+			case "${cur}" in -*) printf '%s\n' -y --yes; return 0 ;; esac
+			[ "${npos}" -ne 0 ] || _linked_wrappers | cut -f1
+			;;
+		ls)
+			case "${cur}" in -*) printf '%s\n' -a --all ;; esac
+			;;
+		source)
+			if [ "${npos}" -eq 0 ]; then
+				printf '%s\n' add rm ls
+			elif [ "${npos}" -eq 1 ] && [ "$2" = "rm" ]; then
+				_list_sources
+			fi
+			;;
+		completion)
+			[ "${npos}" -ne 0 ] || printf '%s\n' bash zsh
+			;;
+	esac
+	return 0
+}
+
+# Prints help's wrapper lists. "Installed" is every wrapper link in INVOKED_BIN_DIR,
+# with its origin when the link's name alone doesn't say it (an alias, or a source's
+# wrapper). "Available" is the core wrappers not linked yet. Then one section per
+# source, always shown, with every wrapper it holds. A source that can't be used says
+# why in its heading; a usable one says nothing.
+_help_wrappers() {
+	local linked origins link origin source name status header
+	linked="$(_linked_wrappers)"
+	origins="
+$(printf '%s\n' "${linked}" | cut -f2)
+"
+
+	echo "Installed wrappers:"
+	if [ -z "${linked}" ]; then
+		echo "  (none)"
+	else
+		while IFS="$(printf '\t')" read -r link origin; do
+			if [ "${origin}" = "core/${link}" ]; then
+				printf '  %s\n' "${link}"
+			else
+				printf '  %s -> %s\n' "${link}" "${origin}"
+			fi
+		done <<< "${linked}"
+	fi
+
+	printf '\nAvailable wrappers:\n'
+	header=0
+	while IFS= read -r name; do
+		case "${origins}" in *"
+core/${name}
+"*) continue ;; esac
+		printf '  %s\n' "${name}"
+		header=1
+	done < <(_list_wrappers "${BIN_DIR}")
+	[ "${header}" -eq 1 ] || echo "  (none)"
+
+	while IFS= read -r source; do
+		status="$(_source_status "${source}" || true)"
+		printf '\nFrom source %s%s:\n' "${source}" "${status:+ (${status})}"
+		while IFS= read -r name; do
+			printf '  %s/%s\n' "${source}" "${name}"
+		done < <(_list_wrappers "${BULKHEAD_SOURCES_DIR}/${source}/bin")
+	done < <(_list_sources)
 }
 
 cmd="${1:-help}"
@@ -335,17 +569,21 @@ case "${cmd}" in
 		  bulkhead version
 		  bulkhead home
 		  bulkhead update
+		  bulkhead ls [-a]
 		  bulkhead add [-y] <name|source/name> [<alias>]
 		  bulkhead rm [-y] <name|alias>
 		  bulkhead source add <name> <git-url>
 		  bulkhead source rm <name>
 		  bulkhead source ls
+		  bulkhead completion [bash|zsh]
 
 		Commands:
 		  help               Show this help message
 		  version            Print the bulkhead version
 		  home               Print the bulkhead clone root directory
 		  update             Pull the latest scripts (bulkhead, then every source)
+		  ls                 List the wrappers linked in ${bin_dir} and where each is from
+		  ls -a              List every wrapper add accepts, and what each is linked as
 		  add <name> [alias] Symlink a wrapper into ${bin_dir}
 		                     If <alias> is omitted the wrapper name is used
 		                     Use <source>/<name> when the name is in more than one place
@@ -357,19 +595,12 @@ case "${cmd}" in
 		  source add         Clone a child repository of extra wrappers
 		  source rm          Delete a source's clone (its links must be removed first)
 		  source ls          List sources, their compatibility and remotes
+		  completion         Print the line that turns on tab completion for your shell,
+		                     and the profile to add it to
+		  completion <shell> Print the tab-completion script that line loads (bash or zsh)
 
-		Available wrappers:
 		EOF
-		_list_wrappers "${BIN_DIR}" | while IFS= read -r name; do
-			printf '  %s\n' "${name}"
-		done
-		_list_sources | while IFS= read -r source; do
-			status="$(_source_status "${source}" || true)"
-			printf '\nFrom source %s (%s):\n' "${source}" "${status}"
-			_list_wrappers "${BULKHEAD_SOURCES_DIR}/${source}/bin" | while IFS= read -r name; do
-				printf '  %s/%s\n' "${source}" "${name}"
-			done
-		done
+		_help_wrappers
 		;;
 
 	version|--version)
@@ -502,37 +733,18 @@ case "${cmd}" in
 			exit 1
 		fi
 
-		# Only remove a symlink that points into this clone's bin/ or a source's bin/,
-		# so rm can never delete an unrelated file or a link someone else put there.
+		# Only remove a symlink that points into this clone's bin/ or exactly into a
+		# source's bin/<name>, so rm can never delete an unrelated file or a link someone
+		# else put there.
 		if [ ! -h "${dst}" ]; then
 			echo "Error: ${dst} is not a wrapper symlink" >&2
 			exit 1
 		fi
 		target="$(readlink "${dst}")"
-		case "${target}" in
-			"${BIN_DIR}"/*) ;;
-			"${BULKHEAD_SOURCES_DIR}"/*/bin/*)
-				# The glob's * also matches slashes, so check the shape is exactly
-				# <source>/bin/<name>.
-				rest="${target#"${BULKHEAD_SOURCES_DIR}/"}"
-				rest="${rest#*/}"
-				case "${rest}" in
-					bin/*/* | bin/)
-						echo "Error: ${dst} points to ${target}, not into a source's bin/; leaving it alone" >&2
-						exit 1
-						;;
-					bin/*) ;;
-					*)
-						echo "Error: ${dst} points to ${target}, not into a source's bin/; leaving it alone" >&2
-						exit 1
-						;;
-				esac
-				;;
-			*)
-				echo "Error: ${dst} points to ${target}, not into ${BIN_DIR} or a source; leaving it alone" >&2
-				exit 1
-				;;
-		esac
+		if ! _link_origin "${target}" >/dev/null; then
+			echo "Error: ${dst} points to ${target}, not into ${BIN_DIR} or a source's bin/; leaving it alone" >&2
+			exit 1
+		fi
 
 		# Links whose needs would go unmet without this one go too, most dependent
 		# first, but only once the user agrees.
@@ -562,8 +774,29 @@ case "${cmd}" in
 		cmd_source "$@"
 		;;
 
+	ls)
+		cmd_ls "$@"
+		;;
+
+	completion)
+		if [ "$#" -eq 0 ]; then
+			cmd_completion_hint
+			exit 0
+		fi
+		shell="$1"
+		if ! _completion_script "${shell}"; then
+			echo "Error: no completion for '${shell}'; use bash or zsh" >&2
+			exit 1
+		fi
+		;;
+
+	__complete)
+		cmd_complete "$@"
+		;;
+
 	*)
 		echo "Unknown command: ${cmd}" >&2
+
 		echo "Run 'bulkhead help' for usage." >&2
 		exit 1
 		;;

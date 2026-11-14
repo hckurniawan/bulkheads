@@ -4,12 +4,12 @@ Guidance for AI coding agents working in this repository. README.md and the user
 
 ## Overview
 
-`bulkhead` is a set of Bash wrapper scripts in `bin/`. Each one runs a developer CLI tool in a disposable container using Apple's `container` CLI (Apple silicon, macOS 26+). **Docker is not used anywhere.** `container` is the only engine and there is no fallback. There is no build or package step: the `Makefile` only has `test` and `install`, which call `tests/run` and `install.sh`. Each file in `bin/` is an independent executable.
+`bulkhead` is a set of Bash wrapper scripts in `bin/`. Each one runs a developer CLI tool in a disposable container using Apple's `container` CLI (Apple silicon, macOS 26+). **Docker is not used anywhere.** `container` is the only engine and there is no fallback. There is no build or package step: the `Makefile` only has `help` (the default, listing the targets from their `## ` comments), and `test` and `install`, which call `tests/run` and `install.sh`. Each file in `bin/` is an independent executable.
 
 - `bin/bulkhead`: the manager. It symlinks wrappers from the clone, or from a registered source, into `~/.local/bin`, and `bulkhead home` prints the clone root.
 - `bin/<tool>`: the wrappers. They find the shared library through `bulkhead home`, so `bulkhead` must be on `PATH`. This is a hard requirement with no local fallback.
 - `lib/common.sh`: a loader that sources five layered parts (see [The shared library](#the-shared-library)), then checks a source wrapper's compatibility.
-- `lib/_deps.sh`: a manager-only part, sourced only by `bin/bulkhead`, that reads wrappers' `# bulkhead-needs:` headers.
+- `lib/_deps.sh`, `lib/_completion.sh`: manager-only parts, sourced only by `bin/bulkhead`. The first reads wrappers' `# bulkhead-needs:` headers; the second holds the shell completion shims.
 - `docs/api.md`: the public API reference for wrapper authors (see [Versioning and the public API](#versioning-and-the-public-api)).
 - `docs/sources.md`, `docs/images.md`, `docs/gpg.md`: user guides the README links to, for adding sources, how images are rebuilt, and git-secret's keyrings.
 - `tests/`: the test suite (see [Tests](#tests)).
@@ -109,7 +109,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 
 ## The shared library
 
-`lib/common.sh` resolves its own directory with `cd -P`/`dirname`, as `bin/bulkhead` does (never `readlink -f`, which is GNU-only). It sources the parts in this order. The last row is the one manager-only part, which the loader never sources:
+`lib/common.sh` resolves its own directory with `cd -P`/`dirname`, as `bin/bulkhead` does (never `readlink -f`, which is GNU-only). It sources the parts in this order. The last two rows are the manager-only parts, which the loader never sources:
 
 | Part | Holds | May use |
 |---|---|---|
@@ -119,6 +119,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 | `registry.sh` | `_registry_digest_changed` | core |
 | `image.sh` | `_image_exists`, `_image_remove`, `image_build`, `image_update`, `image_needs_build`, `image_record_base`, `_image_script_newer`, `_image_slug`, `_image_stamp_path`, `_image_stamp_stale` | core, engine, registry |
 | `_deps.sh` (manager-only) | `_deps_needs`, `_deps_resolve`, `_deps_is_linked`, `_deps_missing`, `_deps_dependents` and their helpers | core |
+| `_completion.sh` (manager-only) | `_completion_script`, which prints the bash or zsh shim | nothing |
 
 **Keep the layering intact.** The lint test enforces the first three rules.
 - `registry.sh` never calls `container`. Docker Hub is the registry `container` pulls from, not the Docker engine, which is why this code survived the removal of Docker.
@@ -133,7 +134,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 
 ## Manager and installer
 
-**`bin/bulkhead`** has these commands: `help`, `version`, `home`, `update`, `add [-y] <name|source/name> [<alias>]`, `rm [-y] <name|alias>` and `source add|rm|ls`. There is no `refresh`; a wrapper's own `update` forces a rebuild. It sources `lib/core.sh` (inert) for the version and the source helpers, and `lib/_deps.sh` for dependencies.
+**`bin/bulkhead`** has these commands: `help`, `version`, `home`, `update`, `ls [-a]`, `add [-y] <name|source/name> [<alias>]`, `rm [-y] <name|alias>`, `source add|rm|ls` and `completion [bash|zsh]`, plus `__complete`, which only the completion shims call and `help` doesn't list. There is no `refresh`; a wrapper's own `update` forces a rebuild. It sources `lib/core.sh` (inert) for the version and the source helpers, `lib/_deps.sh` for dependencies and `lib/_completion.sh` for the shims.
 - `update` is a plain `git pull` of the clone, then `git pull --ff-only` of each source, and leaves images alone. A source that fails to pull is a warning and a non-zero exit, and the rest still update. It ends by running `bulkhead source ls` in a fresh process, so the compatibility report uses the files just pulled.
 - `add` links into the directory `bulkhead` was invoked from (normally `~/.local/bin`). It refuses to overwrite anything except an identical existing link.
   - A bare name is searched in the core `bin/` and every source's `bin/`, and must match exactly once. On a clash it lists the qualified names (`core/<name>`, `<source>/<name>`), so a source can never shadow a core wrapper.
@@ -142,9 +143,12 @@ Every committed wrapper follows the rules above except as listed here. Add a row
     - **Preflight first, with no changes.** Every need must resolve, its source must be compatible, and each missing need's own name must be free in the bin dir. If any check fails, `add` stops with an error and links nothing.
     - Any link to a needed wrapper meets the need, including an alias. Needs that are already met are still walked, so a missing need further down is found too, and adding an already-linked wrapper repairs it.
     - Missing needs are listed and confirmed with `Add them? [Y/n]`, then linked deepest first, before the wrapper itself. If a link fails, the links made by that run are removed.
+- `help` (also the default with no command) ends with the wrapper lists: "Installed wrappers", the links in the invoked bin dir, shown as `<link> -> <origin>` for an alias or a source's wrapper; "Available wrappers", the core wrappers not linked yet; then a "From source `<name>`" section per source, always shown, with every wrapper the source holds, linked or not. A usable source's heading says nothing more; one that can't be used says why, as "(requires bulkhead X.Y, this is A.B.C)" or "(has no valid bulkhead-source manifest)". `add` and `source add` refuse with the same words, and `source ls` shows them in its status column, or `ok`.
+- `ls` lists the wrapper links in the invoked bin dir as `<link>\t<origin>`, the origin being `core/<name>` or `<source>/<name>`. `ls -a` lists every wrapper `add` accepts as `<spec>\t<links>`: the bare name where it's unique, otherwise the qualified name `add` then requires, and the link names it's linked under or `-`. Both are tab-separated so completion and scripts can `cut` a column. `_link_origin` is the one test for what counts as a wrapper link, shared by `ls` and `rm`, and it rejects the manager's own link.
 - `rm` removes only a symlink that points into the clone's `bin/` or exactly into a source's `<source>/bin/<name>`, and never touches data or images.
   - **Dependents.** The links whose wrapper would be left with a need unmet, transitively, are listed and confirmed with `Continue? [y/N]`, then removed first, most dependent first. A need still met by another link, such as removing an alias while `gpg` stays, affects nothing.
 - **Confirmation.** `-y`/`--yes`, anywhere among `add`'s or `rm`'s arguments, answers yes. Without it, a question asked when stdin isn't a terminal is an error that suggests `-y`, and nothing is changed.
+- **Completion.** `completion <bash|zsh>` prints a shim of a few lines from `lib/_completion.sh`, which the user loads with `eval "$(bulkhead completion zsh)"` in their profile (after `compinit` in zsh, which defines `compdef`). The shim passes the words typed after `bulkhead`, the last being the word under the cursor, to `bulkhead __complete`, which prints every candidate for that position and leaves prefix matching to the shell. So all knowledge of commands, wrappers, links and sources stays in `bin/bulkhead`, the candidates are read at the moment Tab is pressed, and the shims never change when a command does. `__complete` never fails, offers `-y`/`-a` only once the word starts with `-`, and offers nothing for free-text positions such as `add`'s alias. `completion` with no shell prints that line for the shell in `$SHELL`, under a comment naming the profile it goes in (`${ZDOTDIR:-~}/.zshrc` or `~/.bash_profile`); its output is valid shell, so it can be pasted or even evaluated. **Nothing in bulkhead ever edits a shell profile**: it isn't bulkhead's file, the right file can't be picked reliably, and an edit would need an undo. The wrappers' own `update` is deliberately not completed: a completion registered for a tool's name would replace the tool's own.
 - `source add <name> <git-url>` clones into `${BULKHEAD_SOURCES_DIR}/<name>`. The name follows `data_dir`'s rule, and `core` is reserved. A clone without `bin/`, without a valid manifest, or needing another version is deleted again; nothing else is ever deleted by `add`.
 - `source rm <name>` refuses while links in the invoked bin dir still point into the source, while the clone has uncommitted changes, and while it has commits its upstream doesn't.
 
@@ -212,12 +216,15 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 ## Tests
 
 `tests/run` (or `make test`) runs every `tests/*.test.sh`; `tests/run deps` runs only `tests/deps.test.sh`. Run it after changing `bin/`, `lib/` or this file's checkable rules.
+- **Output.** Each case prints one character: `.` passed, `x` failed, `-` skipped. The failures (with their logs) and skips are listed after the last one, then the totals. `tests/run -v` (or `make test VERBOSE=1`) prints a `PASS`, `FAIL` or `SKIP` line per case under each file's name instead. Cases report through `run_tests` into the file named by `BULKHEAD_TEST_REPORT`, which `tests/run` prints once at the end; a test file run on its own prints its own.
 - Plain Bash with no framework. `tests/lib.sh` holds the assertions, and a sandbox that points `HOME` at a temporary directory, so no real data, sources or links are touched. Each `test_*` function runs in its own subshell with a fresh sandbox.
 - **Tests never call `container`.** They cover the manager's linking and the lib's greppable rules, not a wrapper's run.
 - `deps.test.sh` covers `add`/`rm` dependencies against the core `git-secret`/`gpg` and a generated fixture source, and the `_deps_*` functions on their own.
+- `completion.test.sh` covers `ls` and `ls -a`, including a name that exists in core and a source, every `__complete` position, the profile line `completion` prints for each `$SHELL`, and the shims: the bash one is sourced and driven with `COMP_WORDS` set, and the zsh one is only syntax-checked, and skipped when zsh isn't installed.
 - `layout.test.sh` pins the on-disk layout: `~/bulkhead-data` and `~/bulkhead-data/.bulkhead/sources`, and that an existing install's source links can still be listed, added and removed. Existing installs depend on these paths, so it spells them out rather than reading `lib/core.sh`, and it's the only test file allowed to. Moving one on purpose means a migration and a MAJOR bump.
 - `semver.test.sh` covers the `requires` check: the `_semver_*` helpers, `_bulkhead_version_satisfies` against a range of installed versions, manifest parsing (CRLF, spaces, invalid values), `bulkhead source add` accepting or refusing a source, and that `BULKHEAD_VERSION` itself is plain `X.Y.Z`.
-- `lint.test.sh` turns this file's checkable rules into tests: syntax, the layering rules, the loader never loading a manager-only part, the `_` prefix and `# Internal:` lines, `docs/api.md` matching the public functions, the example source using only the public API, and every `container run` line carrying `${tty_flag}`, `--init` and `--rm`. A rule that can be checked with grep belongs here rather than in prose alone.
+- `lint.test.sh` turns this file's checkable rules into tests: syntax, the layering rules, the loader never loading a manager-only part, the `_` prefix and `# Internal:` lines (heredoc bodies are skipped, since the completion shims are emitted as text),
+ `docs/api.md` matching the public functions, the example source using only the public API, and every `container run` line carrying `${tty_flag}`, `--init` and `--rm`. A rule that can be checked with grep belongs here rather than in prose alone.
 - The tests need only Bash and Git, and never a terminal. Bash can't open one, so `_confirm`'s typed answers (`y`, `n`, empty) aren't tested. The prompts' lists and the link order are tested through `-y`, and the refusal without a terminal through `</dev/null`.
 
 ## Keeping documentation current

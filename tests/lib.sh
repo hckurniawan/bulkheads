@@ -107,12 +107,23 @@ ${OUT}" ;;
 }
 
 # Runs every test_* function defined by the calling file, each in its own subshell with
-# a fresh sandbox, and prints PASS, FAIL or SKIP per case. A case skips by exiting 77.
-# Returns 1 when any case failed.
+# a fresh sandbox. A case skips by exiting 77. Returns 1 when any case failed.
+# By default each case prints one character: `.` passed, `x` failed, `-` skipped, and
+# the failures and skips are listed after the last one. With BULKHEAD_TEST_VERBOSE=1
+# each case prints a PASS, FAIL or SKIP line instead.
+# Outcomes go to the report file named by BULKHEAD_TEST_REPORT, which tests/run sets
+# and prints once every file has run. A test file run on its own prints its own.
 run_tests() {
-	local fn log status failed
+	local fn log status failed report own file
 	failed=0
+	file="${0##*/}"
 	log="$(mktemp "${TMPDIR:-/tmp}/bulkhead-test-log.XXXXXX")"
+	report="${BULKHEAD_TEST_REPORT}"
+	own=0
+	if [ -z "${report}" ]; then
+		report="$(mktemp "${TMPDIR:-/tmp}/bulkhead-test-report.XXXXXX")"
+		own=1
+	fi
 
 	for fn in $(declare -F | awk '{print $3}' | grep '^test_'); do
 		# Not `|| status=$?`: that would switch off set -e inside the subshell.
@@ -122,18 +133,45 @@ run_tests() {
 		status=$?
 		set -e
 		case "${status}" in
-			0) echo "PASS ${fn}" ;;
-			77) echo "SKIP ${fn}: $(tail -1 "${log}")" ;;
+			0) _report_case "${report}" . "PASS ${fn}" ;;
+			77) _report_case "${report}" - "SKIP ${fn}: $(tail -1 "${log}")" ;;
 			*)
-				echo "FAIL ${fn}"
-				sed 's/^/    /' "${log}"
+				_report_case "${report}" x "FAIL ${fn} (${file})
+$(sed 's/^/    /' "${log}")"
 				failed=1
 				;;
 		esac
 	done
 
 	rm -f "${log}"
+	if [ "${own}" -eq 1 ]; then
+		report_finish "${report}"
+		rm -f "${report}"
+	fi
 	return "${failed}"
+}
+
+# Records one case's outcome in <report> and prints it: <mark> by default, the whole
+# <text> when verbose. <text> starts with PASS, FAIL or SKIP; a failure's log follows
+# on indented lines, so report_finish can tell the two apart.
+_report_case() {
+	printf '%s\n' "$3" >> "$1"
+	if [ "${BULKHEAD_TEST_VERBOSE}" = 1 ]; then
+		printf '%s\n' "$3"
+	else
+		printf '%s' "$2"
+	fi
+}
+
+# Ends a run: lists the failures and skips unless verbose already printed them, then
+# prints the totals from <report>.
+report_finish() {
+	if [ "${BULKHEAD_TEST_VERBOSE}" != 1 ]; then
+		echo
+		grep -v '^PASS ' "$1" || true
+	fi
+	awk '/^PASS /{p++} /^FAIL /{f++} /^SKIP /{s++}
+		END {printf "%d passed, %d failed, %d skipped\n", p, f, s}' "$1"
 }
 
 # Exits the current case as skipped, with a reason.

@@ -2,7 +2,9 @@
 # Runs bulkhead's tests: every tests/*.test.sh, or only the ones named, e.g.
 #   tests/run            # everything
 #   tests/run deps lint  # tests/deps.test.sh and tests/lint.test.sh
-# Each file prints PASS, FAIL or SKIP per case. Exits non-zero when any case failed.
+#   tests/run -v         # a PASS, FAIL or SKIP line per case, under each file's name
+# By default each case prints one character (`.` passed, `x` failed, `-` skipped), then
+# the failures and skips are listed with the totals. Exits non-zero when any case failed.
 # Nothing here calls `container`, so the tests run without the container service.
 set -e
 
@@ -25,21 +27,31 @@ select_files() {
 }
 
 main() {
-	local dir files file failed
+	local dir files file failed arg names
 	dir="$(cd -P "$(dirname "$0")" && pwd)"
 	failed=0
-	files="$(select_files "${dir}" "$@")" || exit 1
+	names=()
+	for arg in "$@"; do
+		case "${arg}" in
+			-v|--verbose) export BULKHEAD_TEST_VERBOSE=1 ;;
+			*) names+=("${arg}") ;;
+		esac
+	done
+	files="$(select_files "${dir}" "${names[@]}")" || exit 1
+
+	# Assertions aren't needed here, only report_finish.
+	. "${dir}/lib.sh"
+	BULKHEAD_TEST_REPORT="$(mktemp "${TMPDIR:-/tmp}/bulkhead-test-report.XXXXXX")"
+	export BULKHEAD_TEST_REPORT
+	trap 'rm -f "${BULKHEAD_TEST_REPORT}"' EXIT
 
 	for file in ${files}; do
-		echo "== ${file##*/}"
+		[ "${BULKHEAD_TEST_VERBOSE}" != 1 ] || echo "== ${file##*/}"
 		bash "${file}" || failed=1
 	done
 
-	if [ "${failed}" -eq 0 ]; then
-		echo "All tests passed."
-	else
-		echo "Some tests failed." >&2
-	fi
+	report_finish "${BULKHEAD_TEST_REPORT}"
+	[ "${failed}" -eq 0 ] || echo "Some tests failed." >&2
 	exit "${failed}"
 }
 

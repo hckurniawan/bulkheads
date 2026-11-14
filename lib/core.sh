@@ -15,7 +15,8 @@ BULKHEAD_SYSTEM_DIR="${BULKHEAD_DATA_DIR}/.bulkhead"
 # bulkhead's version (semver), matched by a `vX.Y.Z` git tag. Sources declare the
 # minimum version they rely on; MAJOR changes only when the public lib API, the preamble,
 # the data layout or the bulkhead-source format breaks (see AGENTS.md).
-BULKHEAD_VERSION="2.0.0"
+BULKHEAD_VERSION="2.1.0"
+
 
 # Where `bulkhead source add` clones child repositories, one folder per source name.
 # It's inside BULKHEAD_SYSTEM_DIR, so everything bulkhead owns sits under one folder, and

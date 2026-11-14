@@ -204,13 +204,20 @@ check_path() {
 	esac
 }
 
+# Tells the user how to turn on tab completion; the installer never edits a profile.
+hint_completion() {
+	log_info "For tab completion, run 'bulkhead completion': it prints the line to add to your shell profile."
+}
+
 main() {
 	require_prerequisites
+
 	resolve_share_dir
 	ensure_dirs
 	clone_repo
 	link_bulkhead
 	check_path
+	hint_completion
 	log_info "bulkhead installed. Run 'bulkhead help' to get started."
 }
 

@@ -144,20 +144,22 @@ test_manifest_rejects_invalid_requires() {
 
 test_source_add_accepts_major_only() {
 	assert_status 0 add_source_requiring majonly "$(installed_part 1)"
-	assert_out_contains "ok (needs $(installed_part 1))"
+	assert_out_contains "Added source 'majonly'"
+	assert_status 0 bulkhead help
+	assert_out_contains "From source majonly:"
 }
 
 test_source_add_refuses_newer_patch() {
 	local newer
 	newer="$(installed_part 1).$(installed_part 2).$(( $(installed_part 3) + 1 ))"
 	assert_status 1 add_source_requiring newer "${newer}"
-	assert_out_contains "incompatible (needs ${newer})"
+	assert_out_contains "source 'newer' requires bulkhead ${newer}, this is $(installed_part 1).$(installed_part 2).$(installed_part 3)"
 	[ ! -e "${SOURCES_DIR}/newer" ] || fail "the refused clone was kept"
 }
 
 test_source_add_refuses_prerelease() {
 	assert_status 1 add_source_requiring pre "$(installed_part 1).0.0-rc.1"
-	assert_out_contains "invalid"
+	assert_out_contains "has no valid bulkhead-source manifest"
 	[ ! -e "${SOURCES_DIR}/pre" ] || fail "the refused clone was kept"
 }
 

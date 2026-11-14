@@ -1,0 +1,52 @@
+#!/bin/bash
+# Wrapper that runs the PHP CLI inside a throwaway container using the official image.
+set -e
+
+# Locate the bulkhead clone via the installed `bulkhead` manager (must be on PATH)
+# so the shared lib can be sourced. Hard requirement — no local fallback.
+BULKHEAD_HOME="$(bulkhead home)" || { echo "bulkhead not found on PATH; install bulkhead first" >&2; exit 1; }
+. "${BULKHEAD_HOME}/lib/common.sh"
+
+# Official image the wrapper runs PHP in. Docker Hub moves the major.minor tag to each
+# new patch release, so this tracks 8.5.x; a new minor or major is a hand edit.
+IMAGE="php:8.5-cli-alpine"
+
+# The official image is pulled, not built. image_needs_build has already removed a stale
+# local copy, so `container run` pulls the current tag; all that's left is recording
+# the digest it adopted, so the next check compares against it.
+pull() {
+	image_record_base "${IMAGE}" "${IMAGE}"
+}
+
+# Runs PHP in the official container, mounting the current directory.
+main() {
+	# `update` before the first `--` is ours; everything else goes to the tool.
+	args_parse update "$@"
+
+	container_require
+
+	if [ "${ARGS_COMMAND}" = "update" ]; then
+		image_update "${IMAGE}" "the latest PHP 8.5.x release" || exit 1
+		exit 0
+	fi
+
+	# Pull again when the image is missing or Docker Hub has moved the tag (checked at
+	# most once per STALENESS_PERIOD). `php-8.5 update` forces a fresh pull.
+	image_needs_build "${IMAGE}" base "${IMAGE}" && pull
+
+	# Allocate a TTY only when both stdin and stdout are one, so redirected output
+	# doesn't get CRLF newlines.
+	tty_flag="-i"
+	[ -t 0 ] && [ -t 1 ] && tty_flag="-it"
+
+	# The image's entrypoint prepends `php` only when the first argument starts with `-`,
+	# and otherwise executes it as a command, so `php` is passed explicitly. With no
+	# arguments this runs plain `php` (script from stdin), not the image's `php -a`. The
+	# image sets no WORKDIR, hence -w /data.
+	container run ${tty_flag} --init --rm \
+		-v "$( pwd ):/data" \
+		-w /data \
+		"${IMAGE}" php "${FORWARD_ARGS[@]}"
+}
+
+main "$@"

@@ -31,6 +31,8 @@ _image_slug() {
 # Always keyed on the bulkhead image, never on the base — so two wrappers sharing a
 # base each keep their own throttle and their own digest, and one wrapper rebuilding
 # can't suppress the other's rebuild.
+# One more kind is keyed on the invoked wrapper name instead of an image:
+#   image        the image reference that wrapper last ran (see _image_retire_previous)
 # Internal: not part of the public API, so sources must not call it (see AGENTS.md).
 _image_stamp_path() {
 	mkdir -p "${BULKHEAD_SYSTEM_DIR}"
@@ -102,6 +104,34 @@ _image_remove() {
 	fi
 	_image_exists "$1" || return 0
 	container image rm "$1" >/dev/null 2>&1
+}
+
+# Removes the image the running wrapper ($0's name) used before, when its reference is
+# no longer the one it uses now — a hand-edited pin, such as a bumped tag. Without this
+# every bump leaves the previous tag on disk for good, since nothing refers to it again.
+# The last reference is kept in the wrapper's `image` stamp, so the only image ever
+# removed is one this wrapper name recorded; other tags of the same repository, which a
+# second wrapper may be pinned to, are never touched. With no stamp yet there is nothing
+# to remove and the current reference is just recorded.
+# A removal that fails (a container still running the old image) keeps the stamp, so the
+# next run tries again. Never fails: a leftover image must not stop the wrapper.
+# Internal: not part of the public API, so sources must not call it (see AGENTS.md).
+_image_retire_previous() {
+	local stamp previous
+	stamp="$(_image_stamp_path "$(basename "$0")" image)"
+	previous=""
+	[ -f "${stamp}" ] && previous="$(cat "${stamp}" 2>/dev/null)"
+	[ "${previous}" = "$1" ] && return 0
+
+	if [ -n "${previous}" ] && _image_exists "${previous}"; then
+		if ! _image_remove "${previous}"; then
+			log_warn "Could not remove the previous image ${previous} — it may still be in use by a running container. It will be tried again on the next run."
+			return 0
+		fi
+		log_info "Removed the previous image ${previous}, replaced by $1."
+	fi
+
+	printf '%s' "$1" > "${stamp}" || true
 }
 
 # Builds an image from a Dockerfile supplied on stdin:
@@ -195,6 +225,9 @@ image_update() {
 # policy also rebuilds a built image whose wrapper script changed since the build (see
 # _image_script_newer). The policy's own check runs first, so a moved base is still
 # reported and its stale local copy still dropped when the script changed too.
+# Before deciding, it removes the image this wrapper used on its previous run when the
+# reference has changed since (see _image_retire_previous), so a bumped pin doesn't
+# leave the old tag behind.
 # Returns 0 when a build is needed, non-zero otherwise, and reports through globals:
 #   - BUILD_REASON: "missing", "age", "base", "script", or "none".
 #   - BASE_CHECK:   base policy only — what the Docker Hub check did: "skipped" (still
@@ -218,6 +251,8 @@ image_needs_build() {
 		log_error "image_needs_build: usage: image_needs_build <image> missing|age <seconds>|base <base-image>"
 		exit 1
 	fi
+
+	_image_retire_previous "${image}"
 
 	if ! _image_exists "${image}"; then
 		BUILD_REASON="missing"

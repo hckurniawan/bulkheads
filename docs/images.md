@@ -8,6 +8,8 @@ Wrappers check their image each time they run. They rebuild it, or pull a fresh 
 - **A newer base or official image was published** on Docker Hub. The check runs at most once a day. If Docker Hub can't be reached, the current image is kept.
 - **You run `<wrapper> update`.** This removes the image, and the next run rebuilds or pulls it.
 
+When a wrapper's pinned image changes, the image it used before is removed on the next run.
+
 Nothing else triggers a rebuild. `bulkhead update` only updates the scripts, and images change on their next run. Where a wrapper pins a version (of the tool, its base image or an official image), moving to a newer one means editing the wrapper script. The next run then builds or pulls the new version.
 
 ## Updating a tool on demand

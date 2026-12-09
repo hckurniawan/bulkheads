@@ -91,6 +91,7 @@ image_needs_build "${IMAGE}" base "${IMAGE}"      && pull    # official image, t
 - **Every policy**:
   - An absent image always needs a build.
   - So does a built image whose wrapper script (`$0`, following symlinks) changed after its last `image_build`.
+  - When `<image>` differs from the one the same wrapper name passed on its previous run (a bumped pin), the previous image is removed first. If it can't be removed, that is a warning and it is tried again on the next run.
 - **`age <seconds>`**: also rebuilds when the last `image_build` is older than the period.
 - **`base <base-image>`**: asks Docker Hub for the base's digest, at most once per `STALENESS_PERIOD`.
   - When the digest has moved, it removes the stale local base so the build pulls the new one.

@@ -117,7 +117,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 | `args.sh` | `args_parse` | core |
 | `engine.sh` | `container_require`, `_container_start_system`, `container_builder_reset`, `_container_build_context` | core |
 | `registry.sh` | `_registry_digest_changed` | core |
-| `image.sh` | `_image_exists`, `_image_remove`, `image_build`, `image_update`, `image_needs_build`, `image_record_base`, `_image_script_newer`, `_image_slug`, `_image_stamp_path`, `_image_stamp_stale` | core, engine, registry |
+| `image.sh` | `_image_exists`, `_image_remove`, `image_build`, `image_update`, `image_needs_build`, `image_record_base`, `_image_script_newer`, `_image_retire_previous`, `_image_slug`, `_image_stamp_path`, `_image_stamp_stale` | core, engine, registry |
 | `_deps.sh` (manager-only) | `_deps_needs`, `_deps_resolve`, `_deps_is_linked`, `_deps_missing`, `_deps_dependents` and their helpers | core |
 | `_completion.sh` (manager-only) | `_completion_script`, which prints the bash or zsh shim | nothing |
 
@@ -201,10 +201,12 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
   - Stamps are keyed on the built `bulkhead/<name>` image, never on the base, so two wrappers sharing a base keep separate throttles. An official-image wrapper builds no image, so its stamps are keyed on the official image's own slug.
   - Never read a timestamp back off the image. `container image inspect` has no `--format`, and its date encoding is unreliable ([apple/container#1533](https://github.com/apple/container/issues/1533)).
 - **Deleting a stamp is safe.** Delete stamp files one by one, never `.bulkhead` as a whole: it also holds the source clones, which may hold work that exists nowhere else.
+  - The `image` stamp is the exception: it is keyed on the invoked wrapper name and holds the image reference that wrapper last ran. When a hand-edited pin changes the reference, `image_needs_build` removes the recorded image (`_image_retire_previous`) and records the new one. Only a recorded reference is ever removed, never "other tags of the same repository", because a second wrapper may be pinned to one of those. Images pulled before the stamp existed, and a base image left by a bumped base pin, are not cleaned up.
   - Deleting `checked` causes another Hub check.
   - Deleting `base-digest` makes the next check see a change and rebuild.
   - Deleting `built` makes the `age` policy rebuild, and turns off the script check until the next build.
 - **Sources** are clones under `BULKHEAD_SOURCES_DIR` (`~/bulkhead-data/.bulkhead/sources/<name>`). The clone list is the source list; there is no other registry.
+  - Deleting `image` means the next pin bump leaves the previous image behind once.
   - It sits inside `BULKHEAD_SYSTEM_DIR` so everything bulkhead owns is under `~/bulkhead-data`, and backing that folder up includes the sources. No wrapper mounts `BULKHEAD_DATA_DIR` or `.bulkhead` itself, so containers never see the clones; a wrapper must keep it that way.
 - **Temporary files.** `BULKHEAD_SYSTEM_DIR` also holds `empty-context/` (the build context) and the temporary Dockerfiles `image_build` spools, next to `sources/`.
 
@@ -225,6 +227,7 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 - `semver.test.sh` covers the `requires` check: the `_semver_*` helpers, `_bulkhead_version_satisfies` against a range of installed versions, manifest parsing (CRLF, spaces, invalid values), `bulkhead source add` accepting or refusing a source, and that `BULKHEAD_VERSION` itself is plain `X.Y.Z`.
 - `lint.test.sh` turns this file's checkable rules into tests: syntax, the layering rules, the loader never loading a manager-only part, the `_` prefix and `# Internal:` lines (heredoc bodies are skipped, since the completion shims are emitted as text),
  `docs/api.md` matching the public functions, the example source using only the public API, and every `container run` line carrying `${tty_flag}`, `--init` and `--rm`. A rule that can be checked with grep belongs here rather than in prose alone.
+- `image.test.sh` covers the `image` stamp: `_image_retire_previous` with `_image_exists` and `_image_remove` replaced by shell functions, so no engine is needed.
 - The tests need only Bash and Git, and never a terminal. Bash can't open one, so `_confirm`'s typed answers (`y`, `n`, empty) aren't tested. The prompts' lists and the link order are tested through `-y`, and the refusal without a terminal through `</dev/null`.
 
 ## Keeping documentation current

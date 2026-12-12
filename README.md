@@ -51,6 +51,8 @@ More wrappers will be added over time.
 
 | Wrapper | Purpose | Keeps data |
 |---|---|---|
+| `age` | [age](https://age-encryption.org/): encrypts and decrypts files with public keys or a passphrase. | Nothing |
+| `age-keygen` | Generates the key pairs `age` encrypts to and decrypts with. | Nothing |
 | `claude` | Anthropic's Claude Code CLI, the AI coding assistant. | Settings and history |
 | `composer-2.10` | [Composer](https://getcomposer.org/): PHP's dependency manager, from the official image. | Download cache, global config and `auth.json` |
 | `git-secret` | [git-secret](https://sobolevn.me/git-secret/): encrypts secret files inside a git repository with GPG. | Uses a `gpg` keyring ([docs/gpg.md](docs/gpg.md)) |

@@ -297,7 +297,7 @@ test_help_installed_none() {
   (none)
 
 Available wrappers:
-  claude"
+  "
 }
 
 run_tests

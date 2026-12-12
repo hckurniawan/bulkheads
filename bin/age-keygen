@@ -1,0 +1,23 @@
+#!/bin/bash
+# Wrapper that runs age-keygen by handing off to the age wrapper, whose image carries
+# age-keygen next to age. Building, `age-keygen update` (which rebuilds the shared
+# image) and the mounts all live in bin/age.
+#
+# Because bin/age is the script that actually runs, it is also the $0 the image's
+# script-change check compares against: editing this file never rebuilds the image, and
+# nothing in it needs to. `age-keygen update` reaches bin/age's update; `age-keygen --
+# update` reaches age-keygen itself.
+#
+# Only the current directory is mounted, so a key written with `-o` must go under it.
+set -e
+
+# Locate the bulkhead clone via the installed `bulkhead` manager (must be on PATH).
+# Hard requirement — no local fallback.
+BULKHEAD_HOME="$(bulkhead home)" || { echo "bulkhead not found on PATH; install bulkhead first" >&2; exit 1; }
+
+# Runs bin/age by its path in the clone with age-keygen as the tool.
+main() {
+	BULKHEAD_AGE_TOOL=age-keygen exec "${BULKHEAD_HOME}/bin/age" "$@"
+}
+
+main "$@"

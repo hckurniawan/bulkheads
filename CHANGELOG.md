@@ -1,0 +1,18 @@
+# Changelog
+
+Notable changes to bulkhead, newest first. Versions follow the rules in [AGENTS.md](AGENTS.md#versioning-and-the-public-api).
+
+## 2.1.1 - 2026-12-13
+
+### Added
+
+- `age`: [age](https://age-encryption.org/), which encrypts and decrypts files with public keys or a passphrase.
+- `age-keygen`: generates the key pairs `age` encrypts to and decrypts with.
+- `sops`: [SOPS](https://getsops.io/), which encrypts the values in YAML, JSON, ENV and INI files with age keys. It keeps its age keys between runs.
+- `tofu`: [OpenTofu](https://opentofu.org/), the open-source Terraform fork.
+
+### Changed
+
+- **Apple's `container` CLI 1.7.1 or later is now required** (was 1.5). The installer refuses an older one; update it from [`container`'s releases](https://github.com/apple/container/releases).
+  - 1.7 is the first version that reads default DNS settings from `~/.config/container/config.toml` ([apple/container#1614](https://github.com/apple/container/pull/1614)), which is how a container is pointed at your own DNS server. See [Troubleshooting](README.md#troubleshooting) for the setting.
+  - `terraform` and `tofu` need this when a configuration reaches a host that only your local DNS server knows, such as a provider or an `ssh` command connecting to a machine on your network. Without it the name doesn't resolve inside the container.

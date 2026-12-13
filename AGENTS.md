@@ -102,6 +102,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 |---|---|---|
 | `yq` | The `major.minor` pin | The image publishes only `4` and full `4.x.y` tags, so the pin is the major and `base` adopts new minors as well as patches. A new major is still a hand edit. |
 | `opencode` | `base` for an official image | The image is on `ghcr.io`, which the digest check can't query, so it pins an exact release under `missing`. |
+| `sops` | `base` for an official image | The image is on `ghcr.io`, which the digest check can't query, so it pins an exact release under `missing`. |
 | `git-secret` | No `container run`, no lib, no image of its own | It execs `bin/gpg` with `BULKHEAD_GPG_TOOL=git-secret`, so git-secret always runs the exact gpg the `gpg` wrapper runs, against a `gpg` keyring, and inherits `bin/gpg`'s run flags. It declares `# bulkhead-needs: gpg` because keys can only be imported and managed through the `gpg` wrapper. |
 | `age-keygen` | No `container run`, no lib, no image of its own | It execs `bin/age` with `BULKHEAD_AGE_TOOL=age-keygen`, so it runs the age-keygen that Alpine's package installs next to age, and inherits `bin/age`'s run flags. |
 | `gpg` | `data_dir` with no argument | It honours `BULKHEAD_GPG_KEYRING`, which `bin/git-secret` sets from the repository's `bulkhead.gpgKeyring` git config, so the repository picks the keyring rather than the wrapper's name ([`docs/gpg.md`](docs/gpg.md)). A named keyring must already exist; an empty one can't decrypt anything. The image also carries git-secret, pinned by version and SHA-256. |
@@ -155,7 +156,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 
 **`install.sh`** is standalone. It runs before the clone exists, so it has its own log helpers and can't source `lib/`.
 - It checks for `bash`, `git` and `container` (without starting the service).
-- It requires `container` to be at least `CONTAINER_MIN_VERSION` (1.5). It takes the first `X.Y[.Z]` in `container --version`'s output and compares only major and minor. It stops, printing the raw output, if the command fails or no version number is found. Only the installer checks the version; wrappers don't.
+- It requires `container` to be at least `CONTAINER_MIN_VERSION` (1.7.1). It takes the first `X.Y[.Z]` in `container --version`'s output and compares major, minor and patch, counting a missing patch as 0. It stops, printing the raw output, if the command fails or no version number is found. Only the installer checks the version; wrappers don't.
 - It creates `~/.local/{share,bin}` and symlinks `bin/bulkhead` into `~/.local/bin`.
 - It prints a `PATH` hint when `~/.local/bin` isn't on `PATH`.
 
@@ -200,14 +201,14 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 
 - **Stamps.** Build and base stamps are stored in `${BULKHEAD_SYSTEM_DIR}` as `.<slug>.<kind>`. The slug replaces `/` and `:` with `_`, and the kind is `built`, `checked` or `base-digest`. Values are `date +%s` epochs or digests.
   - Stamps are keyed on the built `bulkhead/<name>` image, never on the base, so two wrappers sharing a base keep separate throttles. An official-image wrapper builds no image, so its stamps are keyed on the official image's own slug.
+  - The `image` stamp is the exception: it is keyed on the invoked wrapper name and holds the image reference that wrapper last ran. When a hand-edited pin changes the reference, `image_needs_build` removes the recorded image (`_image_retire_previous`) and records the new one. Only a recorded reference is ever removed, never "other tags of the same repository", because a second wrapper may be pinned to one of those. Images pulled before the stamp existed, and a base image left by a bumped base pin, are not cleaned up.
   - Never read a timestamp back off the image. `container image inspect` has no `--format`, and its date encoding is unreliable ([apple/container#1533](https://github.com/apple/container/issues/1533)).
 - **Deleting a stamp is safe.** Delete stamp files one by one, never `.bulkhead` as a whole: it also holds the source clones, which may hold work that exists nowhere else.
-  - The `image` stamp is the exception: it is keyed on the invoked wrapper name and holds the image reference that wrapper last ran. When a hand-edited pin changes the reference, `image_needs_build` removes the recorded image (`_image_retire_previous`) and records the new one. Only a recorded reference is ever removed, never "other tags of the same repository", because a second wrapper may be pinned to one of those. Images pulled before the stamp existed, and a base image left by a bumped base pin, are not cleaned up.
   - Deleting `checked` causes another Hub check.
   - Deleting `base-digest` makes the next check see a change and rebuild.
+  - Deleting `image` means the next pin bump leaves the previous image behind once.
   - Deleting `built` makes the `age` policy rebuild, and turns off the script check until the next build.
 - **Sources** are clones under `BULKHEAD_SOURCES_DIR` (`~/bulkhead-data/.bulkhead/sources/<name>`). The clone list is the source list; there is no other registry.
-  - Deleting `image` means the next pin bump leaves the previous image behind once.
   - It sits inside `BULKHEAD_SYSTEM_DIR` so everything bulkhead owns is under `~/bulkhead-data`, and backing that folder up includes the sources. No wrapper mounts `BULKHEAD_DATA_DIR` or `.bulkhead` itself, so containers never see the clones; a wrapper must keep it that way.
 - **Temporary files.** `BULKHEAD_SYSTEM_DIR` also holds `empty-context/` (the build context) and the temporary Dockerfiles `image_build` spools, next to `sources/`.
 
@@ -226,9 +227,9 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 - `completion.test.sh` covers `ls` and `ls -a`, including a name that exists in core and a source, every `__complete` position, the profile line `completion` prints for each `$SHELL`, and the shims: the bash one is sourced and driven with `COMP_WORDS` set, and the zsh one is only syntax-checked, and skipped when zsh isn't installed.
 - `layout.test.sh` pins the on-disk layout: `~/bulkhead-data` and `~/bulkhead-data/.bulkhead/sources`, and that an existing install's source links can still be listed, added and removed. Existing installs depend on these paths, so it spells them out rather than reading `lib/core.sh`, and it's the only test file allowed to. Moving one on purpose means a migration and a MAJOR bump.
 - `semver.test.sh` covers the `requires` check: the `_semver_*` helpers, `_bulkhead_version_satisfies` against a range of installed versions, manifest parsing (CRLF, spaces, invalid values), `bulkhead source add` accepting or refusing a source, and that `BULKHEAD_VERSION` itself is plain `X.Y.Z`.
+- `image.test.sh` covers the `image` stamp: `_image_retire_previous` with `_image_exists` and `_image_remove` replaced by shell functions, so no engine is needed.
 - `lint.test.sh` turns this file's checkable rules into tests: syntax, the layering rules, the loader never loading a manager-only part, the `_` prefix and `# Internal:` lines (heredoc bodies are skipped, since the completion shims are emitted as text),
  `docs/api.md` matching the public functions, the example source using only the public API, and every `container run` line carrying `${tty_flag}`, `--init` and `--rm`. A rule that can be checked with grep belongs here rather than in prose alone.
-- `image.test.sh` covers the `image` stamp: `_image_retire_previous` with `_image_exists` and `_image_remove` replaced by shell functions, so no engine is needed.
 - The tests need only Bash and Git, and never a terminal. Bash can't open one, so `_confirm`'s typed answers (`y`, `n`, empty) aren't tested. The prompts' lists and the link order are tested through `-y`, and the refusal without a terminal through `</dev/null`.
 
 ## Keeping documentation current
@@ -238,6 +239,7 @@ After any structural change (a new or renamed wrapper, a changed lifecycle step,
 - **README.md** first. It's the user-facing entry point and stays short: a one-paragraph intro, requirements, install, usage, the wrapper table, isolation, one-line troubleshooting and uninstall. Anything longer goes in a user guide in `docs/`, with a one-line link from the README.
   - The user guides are `docs/sources.md` (adding sources), `docs/images.md` (when images are rebuilt) and `docs/gpg.md` (git-secret's keyrings). Explanations of general behaviour, such as how images stay fresh, don't name specific tools.
   - The wrapper table lists every committed wrapper with a one-line purpose and what it keeps. Add a row when a wrapper is committed, and remove it when the wrapper is. Don't list a wrapper that exists only in the working tree.
+- **CHANGELOG.md** for anything a user has to act on or would notice: a raised requirement, a new or removed wrapper, a changed command. New entries go under `Unreleased`, which becomes the version's heading when it is tagged.
 - **AGENTS.md** next. Rules, rationale, upstream issue references and implementation details go here. A fact about one wrapper goes in that wrapper's comments, and [Wrapper exceptions](#wrapper-exceptions) gets a row only when the wrapper departs from a rule.
 - **`docs/api.md`** whenever a public function, global, wrapper header or the `bulkhead-source` format changes. `make test` fails while it's out of step with `lib/`.
   - **`docs/sources.md`** too when the `bulkhead-source` format or the meaning of `requires` changes, since it explains both for users.

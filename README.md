@@ -7,7 +7,7 @@ It's built around how I work rather than as a general-purpose tool. Add the wrap
 ## Requirements
 
 - A Mac with Apple silicon, running macOS 26 or later
-- Apple's [`container`](https://github.com/apple/container/releases) CLI, version 1.5 or later
+- Apple's [`container`](https://github.com/apple/container/releases) CLI, version 1.7.1 or later
 - Bash and Git
 
 ## Install
@@ -58,7 +58,9 @@ More wrappers will be added over time.
 | `git-secret` | [git-secret](https://sobolevn.me/git-secret/): encrypts secret files inside a git repository with GPG. | Uses a `gpg` keyring ([docs/gpg.md](docs/gpg.md)) |
 | `gpg` | [GnuPG](https://gnupg.org/): encrypts, decrypts and signs files, and manages keys. | Keyring |
 | `opencode` | [OpenCode](https://opencode.ai/): the open-source AI coding agent, from the official image. | Settings, credentials and sessions |
+| `sops` | [SOPS](https://getsops.io/): encrypts the values in YAML, JSON, ENV and INI files with age keys, from the official image. | age keys |
 | `terraform` | HashiCorp Terraform, from the official image. | Nothing |
+| `tofu` | [OpenTofu](https://opentofu.org/), the open-source Terraform fork. | Nothing |
 | `unrar` | RARLAB's UnRAR: lists, tests and extracts RAR archives. | Nothing |
 | `yq` | [yq](https://mikefarah.gitbook.io/yq/): reads, queries and converts YAML, JSON and XML, from the official image. | Nothing |
 
@@ -70,6 +72,7 @@ Each container gets only the directory you run it from (read-write) and, for too
 
 - **The container service won't start.** Wrappers start it for you. If that fails, run `container system start` to see why.
 - **A build fails.** Reset the builder with `container builder delete --force`. The next build recreates it.
+- **A wrapper can't resolve a name your Mac can**, such as `terraform` or `tofu` reaching a host on your network. Point containers at your DNS server: in `~/.config/container/config.toml`, add `nameservers = ["192.168.1.1"]` (your server's address) under a `[container.dns]` section, then restart the service with `container system stop && container system start`. This applies to every container; see [`container`'s networking guide](https://github.com/apple/container/blob/main/docs/networking.md#set-default-dns-settings-for-containers).
 - **Your home directory is on an external volume.** `container` has known problems there. Keep your home directory on the internal disk.
 
 ## Uninstall

@@ -10,8 +10,8 @@ BASE_INSTALL_DIR="${HOME}/.local"
 DEFAULT_SHARE_DIR="${BASE_INSTALL_DIR}/share/bulkheads"
 BIN_DIR="${BASE_INSTALL_DIR}/bin"
 
-# Oldest Apple `container` CLI bulkhead supports, as major.minor.
-CONTAINER_MIN_VERSION="1.5"
+# Oldest Apple `container` CLI bulkhead supports, as major.minor.patch.
+CONTAINER_MIN_VERSION="1.7.1"
 
 # Populated by resolve_share_dir: where the clone lives and whether install.sh is
 # being run from inside an existing checkout (in which case nothing is cloned).
@@ -66,9 +66,10 @@ require_container_cli() {
 # Exits with an error unless `container --version` reports CONTAINER_MIN_VERSION or
 # newer. The first X.Y or X.Y.Z in the output is taken as the version, so extra words
 # around it don't matter; output with no version in it is an error rather than a guess.
-# Only major and minor are compared, so any patch release of the minimum qualifies.
+# Major, minor and patch are compared; a version reported without a patch counts as
+# patch 0.
 require_container_version() {
-	local output version major minor min_major min_minor
+	local output version rest major minor patch min_rest min_major min_minor min_patch
 	if ! output="$(container --version 2>&1)"; then
 		log_error "Could not read the container CLI version: \`container --version\` failed."
 		log_error "Output: ${output:-<none>}"
@@ -82,13 +83,19 @@ require_container_version() {
 	fi
 
 	major="${version%%.*}"
-	minor="${version#*.}"
-	minor="${minor%%.*}"
+	rest="${version#*.}"
+	minor="${rest%%.*}"
+	patch=0
+	[ "${rest}" != "${minor}" ] && patch="${rest#*.}"
 	min_major="${CONTAINER_MIN_VERSION%%.*}"
-	min_minor="${CONTAINER_MIN_VERSION#*.}"
+	min_rest="${CONTAINER_MIN_VERSION#*.}"
+	min_minor="${min_rest%%.*}"
+	min_patch="${min_rest#*.}"
 
 	if [ "${major}" -lt "${min_major}" ] \
-		|| { [ "${major}" -eq "${min_major}" ] && [ "${minor}" -lt "${min_minor}" ]; }; then
+		|| { [ "${major}" -eq "${min_major}" ] && [ "${minor}" -lt "${min_minor}" ]; } \
+		|| { [ "${major}" -eq "${min_major}" ] && [ "${minor}" -eq "${min_minor}" ] \
+			&& [ "${patch}" -lt "${min_patch}" ]; }; then
 		log_error "bulkhead needs Apple's \`container\` CLI ${CONTAINER_MIN_VERSION} or newer, but found ${version}."
 		log_error "Update it from https://github.com/apple/container/releases"
 		exit 1

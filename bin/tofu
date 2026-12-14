@@ -33,7 +33,10 @@ IMAGE="bulkhead/tofu"
 # image_build, which spools it to a file, builds it against an empty context and
 # stamps the build time. Whether a build is needed at all is image_needs_build's call.
 #
-# git is installed because OpenTofu runs it to fetch modules from git sources.
+# Beside tofu, the image carries what a configuration commonly shells out to: git, which
+# OpenTofu runs to fetch modules from git sources; ssh (openssh-client), for providers
+# and `external` data sources that connect to a host; and dig (bind-tools), for checking
+# what a name resolves to from inside the container.
 build() {
 	log_info "Building image..."
 	image_build "${IMAGE}" <<-EOF
@@ -41,7 +44,7 @@ build() {
 
 		FROM ${ALPINE_IMAGE}
 
-		RUN apk add --no-cache git
+		RUN apk add --no-cache git openssh-client bind-tools
 		COPY --from=tofu /usr/local/bin/tofu /usr/local/bin/tofu
 		ENTRYPOINT ["tofu"]
 	EOF

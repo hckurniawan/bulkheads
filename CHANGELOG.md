@@ -13,6 +13,10 @@ Notable changes to bulkhead, newest first. Versions follow the rules in [AGENTS.
   - To send an argument starting with `--bulkhead-` to the tool itself, put it after `--`.
 - For wrapper authors: `args_parse_run` and `ARGS_RUN_OPTS` in the public API ([docs/api.md](docs/api.md)). A source's wrapper takes `--bulkhead-env` once it calls `args_parse_run` in place of `args_parse`; until then it passes the flag to its tool as before.
 
+### Changed
+
+- `tofu`'s image now also carries `ssh` and `dig`. It is rebuilt on the next run.
+
 ## 2.1.1 - 2026-12-13
 
 ### Added

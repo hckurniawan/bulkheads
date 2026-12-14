@@ -30,8 +30,11 @@ pull() {
 
 # Runs OpenCode in the official container, mounting the current directory.
 main() {
-	# `update` before the first `--` is ours; everything else goes to the tool.
-	args_parse update "$@"
+	# `update` and `--bulkhead-env` before the first `--` are ours; everything else goes
+	# to the tool.
+	# The variables this wrapper sets on its run line, which --bulkhead-env refuses.
+	ARGS_ENV_RESERVED=(HOME)
+	args_parse_run update "$@"
 
 	container_require
 
@@ -58,7 +61,7 @@ main() {
 	# come back owned by the invoking macOS user. The image sets no HOME either, so it
 	# is pinned to /root, where the two state folders are mounted at OpenCode's default
 	# locations.
-	container run ${tty_flag} --init --rm \
+	container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" \
 		-e HOME=/root \
 		-v "${DATA_DIR}/config:/root/.config/opencode" \
 		-v "${DATA_DIR}/data:/root/.local/share/opencode" \

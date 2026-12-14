@@ -59,12 +59,15 @@ The functions below are specified in [`docs/api.md`](docs/api.md): arguments, re
    - An empty build context, since nothing is `COPY`d from the host and `container` syncs the context into the builder VM.
    - The Dockerfile by path. `-f -` (stdin) only landed upstream on 2025-11-18 ([apple/container#827](https://github.com/apple/container/pull/827)), after the installed version, so the heredoc is spooled to a temporary file.
 
-5. **Wrapper commands.** A wrapper that has its own command (today only `update`) parses its arguments with `args_parse`, never by hand, and implements `update` with `image_update`. Neither exits on the wrapper's behalf; the wrapper owns its exit status.
+5. **Wrapper commands and run options.** A wrapper parses its arguments with `args_parse_run`, never by hand, and implements its own command (today only `update`) with `image_update`. Neither exits on the wrapper's behalf; the wrapper owns its exit status.
+   - `args_parse_run` also takes the user's run options, today only `--bulkhead-env`, and reports them as `ARGS_RUN_OPTS`. The flag is namespaced so it can't clash with a tool's own, and the whole `--bulkhead-` prefix is refused when unknown, so an option added later never changes what an existing command line means.
+   - **A wrapper that passes `-e NAME=…` itself lists `NAME` in `ARGS_ENV_RESERVED`** before the call, and the user is refused those names. They are what makes the wrapper's mounts work, and what `container run` does with a name given twice hasn't been checked. The lint test compares the list with the run line.
+   - `args_parse` is the same parser without run options. It stays for sources written before 2.2.0; changing what it forwards would have been a breaking change.
 
 6. **Run.**
    - `mkdir -p` each mount source first.
-   - Then run `container run ${tty_flag} --init --rm` with the mounts, passing `"${FORWARD_ARGS[@]}"` (or `"$@"` when there's no `args_parse`) to the entrypoint.
-   - **All three flags are required on every `container run`**, and the lint test checks each one. `--rm` removes the container when it exits, so nothing but the mounts survives a run. `--init` runs a minimal init as PID 1, which passes signals such as Ctrl-C on to the tool and reaps exited child processes; without it, the tool is PID 1 and may ignore those signals. A wrapper that hands off to another wrapper instead of calling `container run` inherits that wrapper's flags.
+   - Then run `container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}"` with the mounts, passing `"${FORWARD_ARGS[@]}"` to the entrypoint.
+   - **`${tty_flag}`, `--init`, `--rm` and `"${ARGS_RUN_OPTS[@]}"` are required on every `container run`, on that line**, and the lint test checks each one. `--rm` removes the container when it exits, so nothing but the mounts survives a run. `--init` runs a minimal init as PID 1, which passes signals such as Ctrl-C on to the tool and reaps exited child processes; without it, the tool is PID 1 and may ignore those signals. A wrapper that hands off to another wrapper instead of calling `container run` inherits that wrapper's flags.
    - Use `-i`, adding `-t` only when both stdin and stdout are terminals:
      ```sh
      tty_flag="-i"
@@ -116,7 +119,7 @@ Every committed wrapper follows the rules above except as listed here. Add a row
 | Part | Holds | May use |
 |---|---|---|
 | `core.sh` | `BULKHEAD_VERSION`, `BULKHEAD_DATA_DIR` (`~/bulkhead-data`), `BULKHEAD_SYSTEM_DIR` (`…/.bulkhead`), `BULKHEAD_SOURCES_DIR` (`…/.bulkhead/sources`), `STALENESS_PERIOD` (1 day), `log_info`/`log_warn`/`log_error`, `data_dir`, `_semver_parse`, `_semver_num_cmp`, `_semver_compare`, `_bulkhead_version_satisfies`, `_bulkhead_source_requires` | nothing |
-| `args.sh` | `args_parse` | core |
+| `args.sh` | `args_parse`, `args_parse_run`, `_args_scan`, `_args_take_env` | core |
 | `engine.sh` | `container_require`, `_container_start_system`, `container_builder_reset`, `_container_build_context` | core |
 | `registry.sh` | `_registry_digest_changed` | core |
 | `image.sh` | `_image_exists`, `_image_remove`, `image_build`, `image_update`, `image_needs_build`, `image_record_base`, `_image_script_newer`, `_image_retire_previous`, `_image_slug`, `_image_stamp_path`, `_image_stamp_stale` | core, engine, registry |
@@ -227,9 +230,10 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 - `completion.test.sh` covers `ls` and `ls -a`, including a name that exists in core and a source, every `__complete` position, the profile line `completion` prints for each `$SHELL`, and the shims: the bash one is sourced and driven with `COMP_WORDS` set, and the zsh one is only syntax-checked, and skipped when zsh isn't installed.
 - `layout.test.sh` pins the on-disk layout: `~/bulkhead-data` and `~/bulkhead-data/.bulkhead/sources`, and that an existing install's source links can still be listed, added and removed. Existing installs depend on these paths, so it spells them out rather than reading `lib/core.sh`, and it's the only test file allowed to. Moving one on purpose means a migration and a MAJOR bump.
 - `semver.test.sh` covers the `requires` check: the `_semver_*` helpers, `_bulkhead_version_satisfies` against a range of installed versions, manifest parsing (CRLF, spaces, invalid values), `bulkhead source add` accepting or refusing a source, and that `BULKHEAD_VERSION` itself is plain `X.Y.Z`.
+- `args.test.sh` covers `args_parse` and `args_parse_run`: the command and `--` rules, and every form and refusal of `--bulkhead-env`.
 - `image.test.sh` covers the `image` stamp: `_image_retire_previous` with `_image_exists` and `_image_remove` replaced by shell functions, so no engine is needed.
 - `lint.test.sh` turns this file's checkable rules into tests: syntax, the layering rules, the loader never loading a manager-only part, the `_` prefix and `# Internal:` lines (heredoc bodies are skipped, since the completion shims are emitted as text),
- `docs/api.md` matching the public functions, the example source using only the public API, and every `container run` line carrying `${tty_flag}`, `--init` and `--rm`. A rule that can be checked with grep belongs here rather than in prose alone.
+ `docs/api.md` matching the public functions, the example source using only the public API, every `container run` line carrying `${tty_flag}`, `--init`, `--rm` and `"${ARGS_RUN_OPTS[@]}"`, and every variable a wrapper sets with `-e` being listed in its `ARGS_ENV_RESERVED`. A rule that can be checked with grep belongs here rather than in prose alone.
 - The tests need only Bash and Git, and never a terminal. Bash can't open one, so `_confirm`'s typed answers (`y`, `n`, empty) aren't tested. The prompts' lists and the link order are tested through `-y`, and the refusal without a terminal through `</dev/null`.
 
 ## Keeping documentation current

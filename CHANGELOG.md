@@ -2,6 +2,17 @@
 
 Notable changes to bulkhead, newest first. Versions follow the rules in [AGENTS.md](AGENTS.md#versioning-and-the-public-api).
 
+## Unreleased (2.2.0)
+
+### Added
+
+- **`--bulkhead-env` passes environment variables into a wrapper's container.** Give it once per variable, before the tool's own arguments:
+  - `--bulkhead-env <NAME>=<value>` sets a variable.
+  - `--bulkhead-env <NAME>` passes on the one in your shell, and is an error when it isn't set there.
+  - A variable the wrapper sets itself, such as `HOME` in `terraform`, can't be changed and is refused.
+  - To send an argument starting with `--bulkhead-` to the tool itself, put it after `--`.
+- For wrapper authors: `args_parse_run` and `ARGS_RUN_OPTS` in the public API ([docs/api.md](docs/api.md)). A source's wrapper takes `--bulkhead-env` once it calls `args_parse_run` in place of `args_parse`; until then it passes the flag to its tool as before.
+
 ## 2.1.1 - 2026-12-13
 
 ### Added

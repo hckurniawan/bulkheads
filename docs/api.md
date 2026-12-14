@@ -59,6 +59,27 @@ args_parse update "$@"
 - **Exits 1** when no command name is given, or when the command appears twice before `--`.
 - It never runs the command; the wrapper acts on `ARGS_COMMAND`.
 
+#### `args_parse_run`
+```sh
+ARGS_ENV_RESERVED=(HOME)          # only when the wrapper sets variables itself
+args_parse_run update "$@"
+container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" …
+```
+- Does everything `args_parse` does, with the same arguments, rules and exits, and also takes the user's run options. Use it in place of `args_parse`, never after it.
+- **Run options**, recognised only *before* the first `--`:
+  - `--bulkhead-env <NAME>=<value>` sets a variable in the container. The value is passed as it is, and may be empty.
+  - `--bulkhead-env <NAME>` passes on the variable `<NAME>` from the wrapper's environment.
+  - The flag is given once per variable and may be repeated.
+- **Sets** `ARGS_RUN_OPTS` as well: an array of `container run` flags, `-e <NAME>[=<value>]` for each flag given, in order. Put `"${ARGS_RUN_OPTS[@]}"` on the `container run` line. A variable passed on by name is handed to `container` by name alone, so its value never shows in a process list.
+- **Reads** `ARGS_ENV_RESERVED`, an array the wrapper sets *before* the call, naming every variable it passes with `-e` itself. Leave it unset when there are none.
+- **Exits 1** when:
+  - `--bulkhead-env` has no argument after it, or is written with `=` as `--bulkhead-env=<NAME>`;
+  - the name isn't a valid variable name (`[A-Za-z_][A-Za-z0-9_]*`);
+  - the name is in `ARGS_ENV_RESERVED`;
+  - a name given alone isn't in the environment (an unexported shell variable doesn't count);
+  - any other argument before `--` starts with `--bulkhead-`. That prefix is kept for run options added later.
+- With the wrapper's command (`update`), the run options are still checked, and the wrapper simply doesn't use them.
+
 ### engine
 
 #### `container_require`
@@ -144,8 +165,9 @@ image_record_base "${IMAGE}" "${BASE_IMAGE}"
 
 | Global | Set by | Meaning |
 |---|---|---|
-| `ARGS_COMMAND` | `args_parse` | The wrapper command given, or empty |
-| `FORWARD_ARGS` | `args_parse` | Array of the arguments to pass to the container |
+| `ARGS_COMMAND` | `args_parse`, `args_parse_run` | The wrapper command given, or empty |
+| `FORWARD_ARGS` | `args_parse`, `args_parse_run` | Array of the arguments to pass to the container |
+| `ARGS_RUN_OPTS` | `args_parse_run` | Array of `container run` flags from the user's run options |
 | `BUILD_REASON` | `image_needs_build` | `missing`, `age`, `base`, `script` or `none` |
 | `BASE_CHECK` | `image_needs_build` | `skipped`, `unchanged`, `changed`, `unreachable`, or empty outside `base` |
 | `BULKHEAD_DATA_DIR` | the lib, on load | `${HOME}/bulkhead-data`, the root of every wrapper's data folder |

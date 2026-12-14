@@ -51,8 +51,9 @@ build() {
 
 # Ensures the image is current, then runs unrar against the current directory.
 main() {
-	# `update` before the first `--` is ours; everything else goes to the tool.
-	args_parse update "$@"
+	# `update` and `--bulkhead-env` before the first `--` are ours; everything else goes
+	# to the tool.
+	args_parse_run update "$@"
 
 	container_require
 
@@ -73,7 +74,7 @@ main() {
 	# No --user: `container` bind mounts are root-owned inside the guest (no uid mapping
 	# yet — apple/container#165); extracted files still come back owned by the invoking
 	# macOS user.
-	container run ${tty_flag} --init --rm \
+	container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" \
 		-v "$( pwd ):/data" \
 		-w /data \
 		"${IMAGE}" "${FORWARD_ARGS[@]}"

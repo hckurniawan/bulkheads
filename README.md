@@ -43,6 +43,13 @@ Then run a wrapper by name from any directory, e.g. `claude [args...]`. An alias
 
 Images refresh themselves when needed, and `<wrapper> update` forces it. See [docs/images.md](docs/images.md).
 
+A container sees none of your shell's environment variables. Pass one with `--bulkhead-env`, once per variable, before the tool's own arguments:
+
+```bash
+tofu --bulkhead-env TF_VAR_region=ap-southeast-2 plan    # set a value
+tofu --bulkhead-env TF_VAR_token plan                    # pass on the one in your shell
+```
+
 To add wrappers of your own from a separate git repository, see [docs/sources.md](docs/sources.md).
 
 ## Wrappers

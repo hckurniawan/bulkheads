@@ -20,8 +20,9 @@ pull() {
 
 # Runs PHP in the official container, mounting the current directory.
 main() {
-	# `update` before the first `--` is ours; everything else goes to the tool.
-	args_parse update "$@"
+	# `update` and `--bulkhead-env` before the first `--` are ours; everything else goes
+	# to the tool.
+	args_parse_run update "$@"
 
 	container_require
 
@@ -43,7 +44,7 @@ main() {
 	# and otherwise executes it as a command, so `php` is passed explicitly. With no
 	# arguments this runs plain `php` (script from stdin), not the image's `php -a`. The
 	# image sets no WORKDIR, hence -w /data.
-	container run ${tty_flag} --init --rm \
+	container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" \
 		-v "$( pwd ):/data" \
 		-w /data \
 		"${IMAGE}" php "${FORWARD_ARGS[@]}"

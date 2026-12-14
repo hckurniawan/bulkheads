@@ -48,8 +48,11 @@ build() {
 
 # Ensures the image is current, then runs the Claude Code CLI in a throwaway container.
 main() {
-	# `update` before the first `--` is ours; everything else goes to the tool.
-	args_parse update "$@"
+	# `update` and `--bulkhead-env` before the first `--` are ours; everything else goes
+	# to the tool.
+	# The variables this wrapper sets on its run line, which --bulkhead-env refuses.
+	ARGS_ENV_RESERVED=(TZ CLAUDE_CONFIG_DIR)
+	args_parse_run update "$@"
 
 	container_require
 
@@ -73,7 +76,7 @@ main() {
 	# has no uid mapping yet (apple/container#165), so a non-root process couldn't write
 	# to them. Files written by in-container root land on the host owned by the invoking
 	# macOS user, which is what the old --user flag was for.
-	container run ${tty_flag} --init --rm \
+	container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" \
 		-e TZ=$(readlink /etc/localtime | sed 's|.*/zoneinfo/||') \
 		-v "${DATA_DIR}:/config" \
 		-v "$( pwd ):/work" \

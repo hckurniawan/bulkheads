@@ -32,8 +32,11 @@ pull() {
 
 # Runs SOPS in the official container, mounting the current directory.
 main() {
-	# `update` before the first `--` is ours; everything else goes to the tool.
-	args_parse update "$@"
+	# `update` and `--bulkhead-env` before the first `--` are ours; everything else goes
+	# to the tool.
+	# The variables this wrapper sets on its run line, which --bulkhead-env refuses.
+	ARGS_ENV_RESERVED=(HOME)
+	args_parse_run update "$@"
 
 	container_require
 
@@ -58,7 +61,7 @@ main() {
 	# No --user: the image has no USER, so SOPS runs as root, and files it writes come
 	# back owned by the invoking macOS user. HOME is pinned to /root so the config
 	# folder SOPS derives from it is the one mounted here.
-	container run ${tty_flag} --init --rm \
+	container run ${tty_flag} --init --rm "${ARGS_RUN_OPTS[@]}" \
 		-e HOME=/root \
 		-v "${DATA_DIR}:/root/.config/sops" \
 		-v "$( pwd ):/data" \

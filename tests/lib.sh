@@ -44,7 +44,7 @@ current_requires() {
 fixture_source() {
 	local repo
 	repo="${SANDBOX}/fixture-repo"
-	mkdir -p "${repo}/bin"
+	mkdir -p "${repo}/wrappers"
 	printf 'requires=%s\n' "$(current_requires)" > "${repo}/bulkhead-source"
 	_stub "${repo}" a "b"
 	_stub "${repo}" b "c"
@@ -65,8 +65,8 @@ _stub() {
 		printf '#!/bin/bash\n# Fixture wrapper %s.\n' "$2"
 		[ -z "$3" ] || printf '# bulkhead-needs: %s\n' "$3"
 		printf 'set -e\necho %s\n' "$2"
-	} > "$1/bin/$2"
-	chmod +x "$1/bin/$2"
+	} > "$1/wrappers/$2"
+	chmod +x "$1/wrappers/$2"
 }
 
 # Fails the current case with a message.

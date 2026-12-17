@@ -12,7 +12,7 @@ source_with() {
 	name="$1"
 	shift
 	repo="${SANDBOX}/${name}-repo"
-	mkdir -p "${repo}/bin"
+	mkdir -p "${repo}/wrappers"
 	printf 'requires=%s\n' "$(current_requires)" > "${repo}/bulkhead-source"
 	for wrapper in "$@"; do
 		_stub "${repo}" "${wrapper}" ""

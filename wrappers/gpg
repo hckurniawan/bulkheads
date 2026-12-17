@@ -3,7 +3,7 @@
 # use from a pinned Alpine base and supporting `gpg update` to force a rebuild.
 #
 # The image also carries git-secret, so git-secret always runs against this exact gpg:
-# bin/git-secret sets BULKHEAD_GPG_TOOL=git-secret (and BULKHEAD_GPG_KEYRING) and execs
+# wrappers/git-secret sets BULKHEAD_GPG_TOOL=git-secret (and BULKHEAD_GPG_KEYRING) and execs
 # this script.
 set -e
 
@@ -24,7 +24,7 @@ GIT_SECRET_SHA256="1cba04a59c8109389079b479c1bf5719b595e799680e10d35ce9aa091cb75
 # DATA_DIR is mounted into the container as /root/.gnupg (gpg's default home) and
 # holds the keyrings, trust database and config. data_dir derives it from the invoked
 # name, so symlinking this script under a different name gives a separate keyring.
-# BULKHEAD_GPG_KEYRING names another keyring instead: bin/git-secret sets it from the
+# BULKHEAD_GPG_KEYRING names another keyring instead: wrappers/git-secret sets it from the
 # repository's bulkhead.gpgKeyring git config, and leaves it empty for the `gpg` keyring.
 if [ -n "${BULKHEAD_GPG_KEYRING:-}" ]; then
 	DATA_DIR="$(data_dir "${BULKHEAD_GPG_KEYRING}")"

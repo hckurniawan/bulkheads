@@ -13,7 +13,9 @@ bulkhead source rm personal                # after removing its wrappers with bu
 
 ## What a source contains
 
-A source needs a `bin/` folder of wrappers and a `bulkhead-source` file stating the bulkhead version it relies on, e.g. `requires=2.0` (or `requires=2` for any 2.x, or `requires=2.0.3` to need a patch release). A wrapper from a source that needs a different bulkhead version refuses to run and says what to update.
+A source needs a `wrappers/` folder of wrappers and a `bulkhead-source` file stating the bulkhead version it relies on, e.g. `requires=2.0` (or `requires=2` for any 2.x, or `requires=2.0.3` to need a patch release). A wrapper from a source that needs a different bulkhead version refuses to run and says what to update.
+
+A source made before bulkhead 2.3.0 keeps its wrappers in `bin/`, and that still works. To move to `wrappers/`, rename the folder and set `requires=2.3` or later; the next `bulkhead update` repoints the links of everyone using the source. If a source has both folders, only `wrappers/` is read.
 
 [`examples/source`](../examples/source) is a complete source to copy: manifest, a wrapper, README.md and AGENTS.md.
 

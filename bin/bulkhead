@@ -6,7 +6,8 @@ set -e
 # (e.g. ~/.local/share/bulkheads) and symlinking this script onto PATH (e.g.
 # ~/.local/bin/bulkhead). Resolve the symlink chain by hand (readlink -f is GNU-only)
 # to find the real script inside the clone, so REPO_DIR/BIN_DIR point at the share
-# dir — not at the PATH dir the symlink lives in.
+# dir — not at the PATH dir the symlink lives in. BIN_DIR holds only this script; the
+# wrappers are in WRAPPERS_DIR, so the manager's own link never moves with them.
 SOURCE="$0"
 while [ -h "$SOURCE" ]; do
 	dir="$(cd -P "$(dirname "$SOURCE")" && pwd)"
@@ -15,6 +16,7 @@ while [ -h "$SOURCE" ]; do
 done
 BIN_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 REPO_DIR="$(cd -P "${BIN_DIR}/.." && pwd)"
+WRAPPERS_DIR="${REPO_DIR}/wrappers"
 
 # The directory this script was invoked through (the PATH dir the symlink lives in).
 # `add` links new wrappers here so they land on the same PATH entry as bulkhead itself,
@@ -29,7 +31,8 @@ INVOKED_BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 . "${REPO_DIR}/lib/_deps.sh"
 . "${REPO_DIR}/lib/_completion.sh"
 
-# Lists the wrapper names in one bin/ directory, one per line, sorted.
+# Lists the wrapper names in one wrappers directory, one per line, sorted. Lists nothing
+# when the directory is missing or no name is given.
 _list_wrappers() {
 	[ -d "$1" ] || return 0
 	find "$1" -maxdepth 1 -type f ! -name 'bulkhead' ! -name '.*' | sort | while IFS= read -r f; do
@@ -43,6 +46,21 @@ _list_sources() {
 	find "${BULKHEAD_SOURCES_DIR}" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | sort | while IFS= read -r d; do
 		basename "${d}"
 	done
+}
+
+# Prints the directory a source keeps its wrappers in (wrappers/, or bin/ for a source
+# laid out before 2.3.0), or nothing when its clone has neither.
+_source_wrappers_dir() {
+	_bulkhead_source_wrappers_dir "${BULKHEAD_SOURCES_DIR}/$1" || true
+}
+
+# Prints the path of the wrapper <name> in source <source>. Returns 1 when the source
+# has no such wrapper.
+_source_wrapper_path() {
+	local dir
+	dir="$(_source_wrappers_dir "$1")"
+	[ -n "${dir}" ] && [ -f "${dir}/$2" ] || return 1
+	printf '%s\n' "${dir}/$2"
 }
 
 # Exits unless a source or wrapper name is safe to use as a single path component:
@@ -72,22 +90,22 @@ _source_status() {
 }
 
 # Resolves `<name>`, `<source>/<name>` or `core/<name>` to a wrapper's path and prints
-# it. A bare name is searched in the core bin/ and every source's bin/, and must match
+# it. A bare name is searched in the core wrappers/ and every source's, and must match
 # exactly once, so a source can never silently shadow a core wrapper (or another
 # source's). `core` is reserved and can't be a source name.
 _resolve_wrapper() {
-	local spec src_name name matches source
+	local spec src_name name matches source path
 	spec="$1"
 
 	case "${spec}" in
 		core/*)
 			name="${spec#core/}"
 			_require_valid_name wrapper "${name}"
-			if [ "${name}" = "bulkhead" ] || [ ! -f "${BIN_DIR}/${name}" ]; then
+			if [ "${name}" = "bulkhead" ] || [ ! -f "${WRAPPERS_DIR}/${name}" ]; then
 				echo "Error: no core wrapper named '${name}'" >&2
 				exit 1
 			fi
-			printf '%s\n' "${BIN_DIR}/${name}"
+			printf '%s\n' "${WRAPPERS_DIR}/${name}"
 			return 0
 			;;
 		*/*)
@@ -99,11 +117,11 @@ _resolve_wrapper() {
 				echo "Error: no source named '${src_name}' (see 'bulkhead source ls')" >&2
 				exit 1
 			fi
-			if [ "${name}" = "bulkhead" ] || [ ! -f "${BULKHEAD_SOURCES_DIR}/${src_name}/bin/${name}" ]; then
+			if [ "${name}" = "bulkhead" ] || ! path="$(_source_wrapper_path "${src_name}" "${name}")"; then
 				echo "Error: no wrapper named '${name}' in source '${src_name}'" >&2
 				exit 1
 			fi
-			printf '%s\n' "${BULKHEAD_SOURCES_DIR}/${src_name}/bin/${name}"
+			printf '%s\n' "${path}"
 			return 0
 			;;
 	esac
@@ -116,10 +134,11 @@ _resolve_wrapper() {
 	fi
 
 	matches=()
-	[ -f "${BIN_DIR}/${name}" ] && matches+=("${BIN_DIR}/${name}")
+	[ -f "${WRAPPERS_DIR}/${name}" ] && matches+=("${WRAPPERS_DIR}/${name}")
 	while IFS= read -r source; do
-		[ -f "${BULKHEAD_SOURCES_DIR}/${source}/bin/${name}" ] \
-			&& matches+=("${BULKHEAD_SOURCES_DIR}/${source}/bin/${name}")
+		if path="$(_source_wrapper_path "${source}" "${name}")"; then
+			matches+=("${path}")
+		fi
 	done < <(_list_sources)
 
 	if [ "${#matches[@]}" -eq 0 ]; then
@@ -128,9 +147,11 @@ _resolve_wrapper() {
 	fi
 	if [ "${#matches[@]}" -gt 1 ]; then
 		echo "Error: '${name}' exists in more than one place; name it as one of:" >&2
-		[ -f "${BIN_DIR}/${name}" ] && echo "  core/${name}" >&2
+		[ -f "${WRAPPERS_DIR}/${name}" ] && echo "  core/${name}" >&2
 		while IFS= read -r source; do
-			[ -f "${BULKHEAD_SOURCES_DIR}/${source}/bin/${name}" ] && echo "  ${source}/${name}" >&2
+			if _source_wrapper_path "${source}" "${name}" >/dev/null; then
+				echo "  ${source}/${name}" >&2
+			fi
 		done < <(_list_sources)
 		exit 1
 	fi
@@ -148,27 +169,36 @@ _links_into() {
 }
 
 # Prints where a link's target comes from, as `core/<name>` for a file in this clone's
-# bin/ or `<source>/<name>` for one exactly at a source's bin/<name>. Returns 1, printing
-# nothing, for anything else, including the manager itself. This is the one test that
-# decides what `rm` may delete and what `ls` lists, so neither ever touches a file or a
-# link bulkhead didn't make.
+# wrappers/ or `<source>/<name>` for one exactly at a source's wrappers/<name>. Returns
+# 1, printing nothing, for anything else, including the manager itself. This is the one
+# test that decides what `rm` may delete and what `ls` lists, so neither ever touches a
+# file or a link bulkhead didn't make.
+# The places wrappers lived before 2.3.0 count too: this clone's bin/<name> and a
+# source's bin/<name>. A source may still keep its wrappers in bin/, and a link left
+# pointing at a wrapper that no longer exists must stay removable.
 _link_origin() {
 	local rest
 	case "$1" in
 		"${BIN_DIR}"/bulkhead)
 			return 1
 			;;
-		"${BIN_DIR}"/*)
-			rest="${1#"${BIN_DIR}/"}"
-			case "${rest}" in "" | */*) return 1 ;; esac
+		"${WRAPPERS_DIR}"/* | "${BIN_DIR}"/*)
+			rest="${1##*/}"
+			case "$1" in
+				"${WRAPPERS_DIR}/${rest}" | "${BIN_DIR}/${rest}") ;;
+				*) return 1 ;;
+			esac
+			[ -n "${rest}" ] || return 1
 			printf 'core/%s\n' "${rest}"
 			;;
-		"${BULKHEAD_SOURCES_DIR}"/*/bin/*)
+		"${BULKHEAD_SOURCES_DIR}"/*/wrappers/* | "${BULKHEAD_SOURCES_DIR}"/*/bin/*)
 			# The glob's * also matches slashes, so check the shape is exactly
-			# <source>/bin/<name>.
+			# <source>/wrappers/<name> or <source>/bin/<name>.
 			rest="${1#"${BULKHEAD_SOURCES_DIR}/"}"
 			case "${rest}" in
-				*/*/bin/* | */bin/*/* | */bin/) return 1 ;;
+				*/*/*/*) return 1 ;;
+				*/wrappers/?* | */bin/?*) ;;
+				*) return 1 ;;
 			esac
 			printf '%s/%s\n' "${rest%%/*}" "${rest##*/}"
 			;;
@@ -198,11 +228,11 @@ _available_wrappers() {
 	origins=()
 	while IFS= read -r name; do
 		origins+=("core/${name}")
-	done < <(_list_wrappers "${BIN_DIR}")
+	done < <(_list_wrappers "${WRAPPERS_DIR}")
 	while IFS= read -r source; do
 		while IFS= read -r name; do
 			origins+=("${source}/${name}")
-		done < <(_list_wrappers "${BULKHEAD_SOURCES_DIR}/${source}/bin")
+		done < <(_list_wrappers "$(_source_wrappers_dir "${source}")")
 	done < <(_list_sources)
 	[ "${#origins[@]}" -gt 0 ] || return 0
 	linked="$(_linked_wrappers)"
@@ -303,7 +333,7 @@ _remove_link() {
 
 # `bulkhead source add|rm|ls`: registers, removes and lists child repositories.
 cmd_source() {
-	local sub name url dir status remote links
+	local sub name url dir wrappers status remote links
 	sub="${1:-ls}"
 	shift || true
 
@@ -328,8 +358,9 @@ cmd_source() {
 
 			# Only a clone made just now is ever deleted here, so nothing of the user's
 			# can be lost.
-			if [ ! -d "${dir}/bin" ]; then
-				echo "Error: ${url} has no bin/ directory; not a bulkhead source" >&2
+			wrappers="$(_source_wrappers_dir "${name}")"
+			if [ -z "${wrappers}" ]; then
+				echo "Error: ${url} has no wrappers/ directory; not a bulkhead source" >&2
 				rm -rf "${dir}"
 				exit 1
 			fi
@@ -340,7 +371,7 @@ cmd_source() {
 			fi
 			echo "Added source '${name}'"
 			echo "Wrappers:"
-			_list_wrappers "${dir}/bin" | sed 's/^/  /'
+			_list_wrappers "${wrappers}" | sed 's/^/  /'
 			;;
 
 		rm)
@@ -353,7 +384,7 @@ cmd_source() {
 				exit 1
 			fi
 
-			links="$(_links_into "${dir}/bin")"
+			links="$(_links_into "${dir}")"
 			if [ -n "${links}" ]; then
 				echo "Error: these links still use source '${name}'; 'bulkhead rm' them first:" >&2
 				printf '%s\n' "${links}" | sed 's/^/  /' >&2
@@ -539,7 +570,7 @@ core/${name}
 "*) continue ;; esac
 		printf '  %s\n' "${name}"
 		header=1
-	done < <(_list_wrappers "${BIN_DIR}")
+	done < <(_list_wrappers "${WRAPPERS_DIR}")
 	[ "${header}" -eq 1 ] || echo "  (none)"
 
 	while IFS= read -r source; do
@@ -547,12 +578,70 @@ core/${name}
 		printf '\nFrom source %s%s:\n' "${source}" "${status:+ (${status})}"
 		while IFS= read -r name; do
 			printf '  %s/%s\n' "${source}" "${name}"
-		done < <(_list_wrappers "${BULKHEAD_SOURCES_DIR}/${source}/bin")
+		done < <(_list_wrappers "$(_source_wrappers_dir "${source}")")
 	done < <(_list_sources)
+}
+
+# Prints where the wrapper a link pointed at lives now, for a target in one of the
+# places wrappers were kept before 2.3.0: this clone's bin/<name>, now wrappers/<name>,
+# or a source's bin/<name> once that source has moved it to wrappers/<name>. Returns 1
+# for any other target, and when the wrapper isn't at the new place either.
+_moved_target() {
+	local rest new
+	case "$1" in
+		"${BIN_DIR}"/*)
+			rest="${1#"${BIN_DIR}/"}"
+			case "${rest}" in "" | */* | bulkhead) return 1 ;; esac
+			new="${WRAPPERS_DIR}/${rest}"
+			;;
+		"${BULKHEAD_SOURCES_DIR}"/*/bin/*)
+			rest="${1#"${BULKHEAD_SOURCES_DIR}/"}"
+			case "${rest}" in
+				*/*/*/*) return 1 ;;
+				*/bin/?*) ;;
+				*) return 1 ;;
+			esac
+			new="${BULKHEAD_SOURCES_DIR}/${rest%%/*}/wrappers/${rest##*/}"
+			;;
+		*)
+			return 1
+			;;
+	esac
+	[ -f "${new}" ] || return 1
+	printf '%s' "${new}"
+}
+
+# Repoints the links in INVOKED_BIN_DIR that an update left dangling because their
+# wrapper moved from bin/ to wrappers/ (see _moved_target). The link keeps its name, so
+# an alias keeps its data. Only a link whose target is gone is touched, and only when
+# the same wrapper exists at the new place; every other link is left exactly as it is.
+# It reports on stderr, so a command's own output stays clean for scripts.
+_relink_moved() {
+	local link target new
+	for link in "${INVOKED_BIN_DIR}"/*; do
+		[ -h "${link}" ] || continue
+		[ ! -e "${link}" ] || continue
+		target="$(readlink "${link}")"
+		new="$(_moved_target "${target}")" || continue
+		if rm "${link}" && ln -s "${new}" "${link}"; then
+			echo "Relinked: ${link} -> ${new}" >&2
+		else
+			echo "Warning: could not relink ${link} to ${new}" >&2
+		fi
+	done
 }
 
 cmd="${1:-help}"
 shift || true
+
+# Every command that lists or changes links first repairs the ones a moved wrapper
+# left dangling, so the first `bulkhead` command after such an update fixes them. The
+# commands that only print are left out: wrappers call `home` on every run, and Tab
+# calls `__complete`.
+case "${cmd}" in
+	home | version | --version | completion | __complete) ;;
+	*) _relink_moved ;;
+esac
 
 case "${cmd}" in
 	help|--help|-h)
@@ -561,7 +650,7 @@ case "${cmd}" in
 		cat <<-EOF
 		bulkhead ${BULKHEAD_VERSION} — manage containerised CLI tool wrappers
 
-		Each wrapper in bin/ runs a developer tool inside a throwaway container,
+		Each wrapper in wrappers/ runs a developer tool inside a throwaway container,
 		using Apple's \`container\` CLI.  The host only needs that and Bash.
 
 		Usage:
@@ -624,7 +713,8 @@ case "${cmd}" in
 		done < <(_list_sources)
 
 		# The pull may have changed BULKHEAD_VERSION and this script, so report
-		# compatibility from a fresh process that loads the updated files.
+		# compatibility from a fresh process that loads the updated files. That
+		# process also relinks the wrappers a source's pull moved (_relink_moved).
 		if [ -n "$(_list_sources)" ]; then
 			echo "Sources:"
 			"${BIN_DIR}/bulkhead" source ls | sed 's/^/  /'
@@ -733,16 +823,15 @@ case "${cmd}" in
 			exit 1
 		fi
 
-		# Only remove a symlink that points into this clone's bin/ or exactly into a
-		# source's bin/<name>, so rm can never delete an unrelated file or a link someone
-		# else put there.
+		# Only remove a symlink that _link_origin recognises as a wrapper link, so rm
+		# can never delete an unrelated file or a link someone else put there.
 		if [ ! -h "${dst}" ]; then
 			echo "Error: ${dst} is not a wrapper symlink" >&2
 			exit 1
 		fi
 		target="$(readlink "${dst}")"
 		if ! _link_origin "${target}" >/dev/null; then
-			echo "Error: ${dst} points to ${target}, not into ${BIN_DIR} or a source's bin/; leaving it alone" >&2
+			echo "Error: ${dst} points to ${target}, not into ${WRAPPERS_DIR} or a source's wrappers; leaving it alone" >&2
 			exit 1
 		fi
 

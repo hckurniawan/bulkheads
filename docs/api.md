@@ -38,7 +38,7 @@ DATA_DIR="$(data_dir)"            # ~/bulkhead-data/<invoked name>
 DATA_DIR="$(data_dir <name>)"     # ~/bulkhead-data/<name>
 ```
 - **Arguments.** With no argument, the name is `basename "$0"`, the name the wrapper was invoked as. An alias symlink therefore gets its own folder.
-  - Pass a name only to use another wrapper's data. `bin/gpg` does this for git-secret's keyring.
+  - Pass a name only to use another wrapper's data. `wrappers/gpg` does this for git-secret's keyring.
 - **Prints** `${BULKHEAD_DATA_DIR}/<name>` with no trailing newline. It doesn't create the folder; `mkdir -p` it before mounting.
 - **Returns 1** with an error on stderr when the name is empty, starts with a dot or contains `/`. Under `set -e`, the assignment then exits the wrapper.
 
@@ -187,13 +187,15 @@ image_record_base "${IMAGE}" "${BASE_IMAGE}"
 - `bulkhead rm` offers to remove the wrappers that would be left with a need unmet.
 - Any link to the needed wrapper satisfies the need, including an alias.
 - Name resolution:
-  - A bare name means a wrapper in the same repository: the core `bin/` for a core wrapper, the source's `bin/` for a source wrapper.
+  - A bare name means a wrapper in the same repository: the core `wrappers/` for a core wrapper, the source's own wrappers folder for a source wrapper.
   - `core/<name>` and `<source>/<name>` reach another repository.
 - If a need doesn't resolve, `bulkhead add` stops and links nothing.
 
 ## The `bulkhead-source` manifest
 
-A source keeps this file at its repository root. It is `key=value` lines, parsed and never run. Comments, blank lines and unknown keys are ignored.
+A source keeps this file at its repository root, next to its `wrappers/` folder: one executable per wrapper, with no file extension. Before 2.3.0 the folder was `bin/`, which is still read when a source has no `wrappers/`; a source that uses `wrappers/` needs `requires=2.3` or later.
+
+The file is `key=value` lines, parsed and never run. Comments, blank lines and unknown keys are ignored.
 
 | Key | Meaning |
 |---|---|

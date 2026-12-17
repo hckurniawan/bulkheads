@@ -10,7 +10,7 @@ file; record only what is specific to this repository.
 ## Rules for this source
 
 - Wrappers use only the core's public API, documented in `$(bulkhead home)/docs/api.md`,
-  and never refer to `${BULKHEAD_HOME}/bin/…`. Anything starting with `_` is internal.
+  and never refer to `${BULKHEAD_HOME}/wrappers/…` or `${BULKHEAD_HOME}/bin/…`. Anything starting with `_` is internal.
 - A wrapper that needs another one declares it with `# bulkhead-needs: <name>` (see
   docs/api.md). A bare name means a wrapper in this source; use `core/<name>` for a core
   wrapper.

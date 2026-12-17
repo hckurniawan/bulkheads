@@ -2,7 +2,13 @@
 
 A personal collection of Bash wrappers that run developer CLI tools in disposable containers on your Mac, using [Apple's `container` CLI](https://apple.github.io/container/documentation/). Each tool runs in its own lightweight VM, sees only the directory you run it from, and keeps its data in one folder, `~/bulkhead-data/<name>/`, that you can back up or copy to another Mac. Nothing gets installed on the Mac itself.
 
-It's built around how I work rather than as a general-purpose tool. Add the wrappers you want and skip the rest.
+## Why I built this
+
+First of all, this is tooling that works for me. I'm not trying to make a general-purpose tool or cover every use case, it's built around how I work and the tools I happen to use. If it's useful to you as well, great: add the wrappers you want and skip the rest.
+
+The main thing I want is to keep tools isolated, so I know what is actually installed on the machine directly. A CLI tool rarely comes alone. It brings a runtime, a package manager and a pile of dependencies with it, and after a while it gets hard to say what's on the Mac and why it's there. Here a tool is just a script and an image. What's on the Mac itself is `container`, Bash, Git and this repository, and whatever a tool keeps is in one folder I can go and look at.
+
+Doing this isolation also affords some protection. A tool only sees the directory I run it from and its own data folder, so not the rest of my home directory, and not my shell's environment unless I pass something in. If a tool misbehaves, or one of the dependencies it pulls in does, there's a lot less it can reach. It's not a hardened sandbox and I don't treat it as one (see [Data and isolation](#data-and-isolation)), but it's still better than running everything straight on the Mac with access to all of it.
 
 ## Requirements
 

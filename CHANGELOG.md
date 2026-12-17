@@ -2,7 +2,7 @@
 
 Notable changes to bulkhead, newest first. Versions follow the rules in [AGENTS.md](AGENTS.md#versioning-and-the-public-api).
 
-## Unreleased (2.2.0)
+## 2.2.0 - 2026-12-14
 
 ### Added
 

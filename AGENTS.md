@@ -240,7 +240,7 @@ A source is a git repository of extra wrappers that shouldn't live in this repos
 
 After any structural change (a new or renamed wrapper, a changed lifecycle step, a new convention), update the user docs and this file:
 
-- **README.md** first. It's the user-facing entry point and stays short: a one-paragraph intro, requirements, install, usage, the wrapper table, isolation, one-line troubleshooting and uninstall. Anything longer goes in a user guide in `docs/`, with a one-line link from the README.
+- **README.md** first. It's the user-facing entry point and stays short: a one-paragraph intro, the author's motivation ("Why I built this", first person and in their own words, so don't tidy its wording), requirements, install, usage, the wrapper table, isolation, one-line troubleshooting and uninstall. Anything longer goes in a user guide in `docs/`, with a one-line link from the README.
   - The user guides are `docs/sources.md` (adding sources), `docs/images.md` (when images are rebuilt) and `docs/gpg.md` (git-secret's keyrings). Explanations of general behaviour, such as how images stay fresh, don't name specific tools.
   - The wrapper table lists every committed wrapper with a one-line purpose and what it keeps. Add a row when a wrapper is committed, and remove it when the wrapper is. Don't list a wrapper that exists only in the working tree.
 - **CHANGELOG.md** for anything a user has to act on or would notice: a raised requirement, a new or removed wrapper, a changed command. New entries go under `Unreleased`, which becomes the version's heading when it is tagged.

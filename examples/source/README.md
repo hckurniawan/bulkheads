@@ -8,7 +8,7 @@ them being part of the bulkheads repository. Copy this folder to start one.
 ```
 <your-source>/
 ├── bulkhead-source   # manifest: the bulkhead version the wrappers rely on
-├── bin/
+├── wrappers/
 │   └── tree          # one executable wrapper per tool, no file extension
 ├── README.md         # this file: what the source holds
 └── AGENTS.md         # rules for AI agents working in the source

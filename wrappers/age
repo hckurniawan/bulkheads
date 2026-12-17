@@ -5,7 +5,7 @@
 # Nothing is kept between runs: identity and recipient files are ordinary files, and
 # only the ones under the current directory are visible to the container.
 #
-# The image also carries age-keygen, from the same package: bin/age-keygen sets
+# The image also carries age-keygen, from the same package: wrappers/age-keygen sets
 # BULKHEAD_AGE_TOOL=age-keygen and execs this script.
 set -e
 

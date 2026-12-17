@@ -15,7 +15,7 @@ BULKHEAD_SYSTEM_DIR="${BULKHEAD_DATA_DIR}/.bulkhead"
 # bulkhead's version (semver), matched by a `vX.Y.Z` git tag. Sources declare the
 # minimum version they rely on; MAJOR changes only when the public lib API, the preamble,
 # the data layout or the bulkhead-source format breaks (see AGENTS.md).
-BULKHEAD_VERSION="2.2.0"
+BULKHEAD_VERSION="2.3.0"
 
 
 # Where `bulkhead source add` clones child repositories, one folder per source name.
@@ -161,4 +161,18 @@ _bulkhead_source_requires() {
 	parsed="$(_semver_parse "${required}")" || return 1
 	[ "${parsed%% *}" != "0" ] || return 1
 	printf '%s' "${required}"
+}
+
+# Prints the directory a source keeps its wrappers in, given the source's clone:
+# <clone>/wrappers, or <clone>/bin for a source laid out before 2.3.0. wrappers/ wins
+# when both exist, and bin/ is then ignored. Returns 1 when the clone has neither.
+# Internal: not part of the public API, so sources must not call it (see AGENTS.md).
+_bulkhead_source_wrappers_dir() {
+	if [ -d "$1/wrappers" ]; then
+		printf '%s' "$1/wrappers"
+	elif [ -d "$1/bin" ]; then
+		printf '%s' "$1/bin"
+	else
+		return 1
+	fi
 }

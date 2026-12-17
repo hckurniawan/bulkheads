@@ -2,6 +2,20 @@
 
 Notable changes to bulkhead, newest first. Versions follow the rules in [AGENTS.md](AGENTS.md#versioning-and-the-public-api).
 
+## 2.3.0 - 2026-12-18
+
+### Changed
+
+- **The wrappers moved from `bin/` to `wrappers/` in the clone**, to separate the core `bulkhead` command from the wrappers. `bin/` now holds only `bulkhead` itself. Your links are repointed for you, keeping their names and data, but they are broken until that happens:
+  - After the `bulkhead update` that brings this change, run any `bulkhead` command once, such as `bulkhead ls`. It prints a `Relinked:` line for each link it fixes. With sources added, `bulkhead update` already does this at its end.
+  - Only the links in the folder you run `bulkhead` from are fixed. If you linked wrappers into a second folder, run its `bulkhead` too.
+  - Anything of yours that names `<clone>/bin/<tool>` directly, such as a shell alias, a script or a `PATH` entry, needs changing to `<clone>/wrappers/<tool>`.
+  - Going back to 2.2.0 or earlier leaves the links broken; remove and add them again there.
+
+### Added
+
+- For source authors: a source may keep its wrappers in `wrappers/`. A source using `bin/` keeps working unchanged. To move, rename the folder and set `requires=2.3`; your users' links are repointed on their next `bulkhead update`. If both folders exist, only `wrappers/` is read ([docs/sources.md](docs/sources.md)).
+
 ## 2.2.0 - 2026-12-14
 
 ### Added

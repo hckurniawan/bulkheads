@@ -15,8 +15,8 @@ _BULKHEAD_DEPS_SH=1
 : "${BULKHEAD_LIB_DIR:=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 . "${BULKHEAD_LIB_DIR}/core.sh"
 
-# The core wrappers' directory, as a physical path, matching bin/bulkhead's BIN_DIR.
-_DEPS_CORE_BIN="$(cd -P "${BULKHEAD_LIB_DIR}/../bin" && pwd)"
+# The core wrappers' directory, as a physical path, matching bin/bulkhead's WRAPPERS_DIR.
+_DEPS_CORE_DIR="$(cd -P "${BULKHEAD_LIB_DIR}/../wrappers" && pwd)"
 
 # Prints the names a wrapper declares on `# bulkhead-needs:` lines, one per line. Only the
 # leading comment block is read (it ends at the first line not starting with `#`), and
@@ -43,21 +43,23 @@ _deps_needs() {
 	done < "$1"
 }
 
-# Prints the bin/ directory of the repository a wrapper path belongs to: the core bin/,
-# or ${BULKHEAD_SOURCES_DIR}/<source>/bin. Returns 1 for a path in neither.
+# Prints the wrappers directory of the repository a wrapper path belongs to: the core
+# wrappers/, or the directory its source keeps its wrappers in. Returns 1 for a path in
+# neither, which includes a source's bin/ when that source also has a wrappers/.
 # Internal: not part of the public API, so sources must not call it (see AGENTS.md).
-_deps_repo_bin() {
+_deps_repo_dir() {
 	local dir rest
 	dir="$(dirname "$1")"
 
-	if [ "${dir}" = "${_DEPS_CORE_BIN}" ]; then
+	if [ "${dir}" = "${_DEPS_CORE_DIR}" ]; then
 		printf '%s' "${dir}"
 		return 0
 	fi
 	case "${dir}" in
-		"${BULKHEAD_SOURCES_DIR}"/*/bin)
+		"${BULKHEAD_SOURCES_DIR}"/*/*)
 			rest="${dir#"${BULKHEAD_SOURCES_DIR}/"}"
 			case "${rest}" in */*/*) return 1 ;; esac
+			[ "$(_bulkhead_source_wrappers_dir "${dir%/*}")" = "${dir}" ] || return 1
 			printf '%s' "${dir}"
 			return 0
 			;;
@@ -81,31 +83,31 @@ _deps_valid_name() {
 # manager, or the wrapper or source doesn't exist.
 # Internal: not part of the public API, so sources must not call it (see AGENTS.md).
 _deps_resolve() {
-	local from need bin name src
+	local from need dir name src
 	from="$1"
 	need="$2"
 
 	case "${need}" in
 		core/*)
-			bin="${_DEPS_CORE_BIN}"
+			dir="${_DEPS_CORE_DIR}"
 			name="${need#core/}"
 			;;
 		*/*)
 			src="${need%%/*}"
 			name="${need#*/}"
 			_deps_valid_name "${src}" || return 1
-			bin="${BULKHEAD_SOURCES_DIR}/${src}/bin"
+			dir="$(_bulkhead_source_wrappers_dir "${BULKHEAD_SOURCES_DIR}/${src}")" || return 1
 			;;
 		*)
-			bin="$(_deps_repo_bin "${from}")" || return 1
+			dir="$(_deps_repo_dir "${from}")" || return 1
 			name="${need}"
 			;;
 	esac
 
 	_deps_valid_name "${name}" || return 1
 	[ "${name}" != "bulkhead" ] || return 1
-	[ -f "${bin}/${name}" ] || return 1
-	printf '%s' "${bin}/${name}"
+	[ -f "${dir}/${name}" ] || return 1
+	printf '%s' "${dir}/${name}"
 }
 
 # Returns 0 when any symlink in <bin-dir> points at <wrapper-path>, so an alias (e.g.
@@ -179,7 +181,7 @@ _deps_walk() {
 # <link-path> is removed, transitively, one per line, the most dependent first so they
 # can be removed in order. A need still met by another remaining link (e.g. the `gpg`
 # link when an alias of gpg is removed) leaves its wrapper alone. Only links into the
-# core bin/ or a source's bin/ are considered.
+# core wrappers/ or a source's wrappers directory are considered.
 # Internal: not part of the public API, so sources must not call it (see AGENTS.md).
 _deps_dependents() {
 	local bin_dir removed changed link target need dep link2 met i
@@ -193,7 +195,7 @@ _deps_dependents() {
 			[ -h "${link}" ] || continue
 			_deps_contains "${link}" "${removed[@]}" && continue
 			target="$(readlink "${link}")"
-			_deps_repo_bin "${target}" >/dev/null || continue
+			_deps_repo_dir "${target}" >/dev/null || continue
 
 			while IFS= read -r need; do
 				[ -n "${need}" ] || continue

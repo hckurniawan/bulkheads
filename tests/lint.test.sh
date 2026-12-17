@@ -10,8 +10,8 @@ OLD_INTERNAL='container_start_system|container_build_context|image_slug|image_st
 
 test_syntax() {
 	local f
-	for f in "${REPO_DIR}"/bin/* "${REPO_DIR}"/lib/*.sh "${REPO_DIR}"/install.sh \
-		"${REPO_DIR}"/tests/run "${REPO_DIR}"/tests/*.sh "${REPO_DIR}"/examples/source/bin/*; do
+	for f in "${REPO_DIR}"/bin/* "${REPO_DIR}"/wrappers/* "${REPO_DIR}"/lib/*.sh "${REPO_DIR}"/install.sh \
+		"${REPO_DIR}"/tests/run "${REPO_DIR}"/tests/*.sh "${REPO_DIR}"/examples/source/wrappers/*; do
 		bash -n "${f}" || fail "syntax error in ${f}"
 	done
 }
@@ -38,16 +38,16 @@ test_loader_never_loads_manager_only_parts() {
 }
 
 test_no_old_internal_names() {
-	! grep -rnwE "${OLD_INTERNAL}" "${REPO_DIR}/lib" "${REPO_DIR}/bin" "${REPO_DIR}/examples" \
+	! grep -rnwE "${OLD_INTERNAL}" "${REPO_DIR}/lib" "${REPO_DIR}/bin" "${REPO_DIR}/wrappers" "${REPO_DIR}/examples" \
 		"${REPO_DIR}/AGENTS.md" "${REPO_DIR}/README.md" "${REPO_DIR}/docs" \
 		|| fail "an old internal name (without its _ prefix) is still used"
 }
 
 test_example_source_uses_only_public_api() {
-	! grep -nE '(^|[^A-Za-z0-9_])_(container|image|registry|bulkhead|deps|args)_' "${REPO_DIR}"/examples/source/bin/* \
+	! grep -nE '(^|[^A-Za-z0-9_])_(container|image|registry|bulkhead|deps|args)_' "${REPO_DIR}"/examples/source/wrappers/* \
 		|| fail "examples/source calls an internal function"
-	! grep -n 'BULKHEAD_HOME}/bin/' "${REPO_DIR}"/examples/source/bin/* \
-		|| fail "examples/source refers to the core bin/"
+	! grep -nE 'BULKHEAD_HOME\}/(wrappers|bin)/' "${REPO_DIR}"/examples/source/wrappers/* \
+		|| fail "examples/source refers to the core wrappers/ or bin/"
 }
 
 test_container_run_carries_the_required_flags() {
@@ -55,7 +55,7 @@ test_container_run_carries_the_required_flags() {
 	# (AGENTS.md, The wrapper pattern). A wrapper that hands off to another wrapper has
 	# no such line to check.
 	local f line flag
-	for f in "${REPO_DIR}"/bin/* "${REPO_DIR}"/examples/source/bin/*; do
+	for f in "${REPO_DIR}"/wrappers/* "${REPO_DIR}"/examples/source/wrappers/*; do
 		while IFS= read -r line; do
 			for flag in '${tty_flag}' '--init' '--rm' '"${ARGS_RUN_OPTS[@]}"'; do
 				case "${line}" in
@@ -71,7 +71,7 @@ test_wrapper_reserves_the_variables_it_sets() {
 	# A wrapper that passes `-e NAME=…` itself lists NAME in ARGS_ENV_RESERVED, so
 	# --bulkhead-env can never give `container run` the same name twice.
 	local f name reserved
-	for f in "${REPO_DIR}"/bin/* "${REPO_DIR}"/examples/source/bin/*; do
+	for f in "${REPO_DIR}"/wrappers/* "${REPO_DIR}"/examples/source/wrappers/*; do
 		reserved=" $(sed -n 's/^[[:space:]]*ARGS_ENV_RESERVED=(\(.*\))$/\1/p' "${f}") "
 		for name in $(sed -n 's/^[[:space:]]*-e "\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${f}"); do
 			case "${reserved}" in
@@ -133,7 +133,7 @@ test_paths_come_from_variables() {
 	# BULKHEAD_SOURCES_DIR, so moving one is a one-line change. Comments may name them.
 	# tests/layout.test.sh is the exception: it pins the documented paths on purpose.
 	! grep -nE '^[^#]*(bulkhead-data|\.bulkhead/|bulkhead-sources)' \
-		"${REPO_DIR}"/bin/* $(ls "${REPO_DIR}"/lib/*.sh | grep -v '/core\.sh$') \
+		"${REPO_DIR}"/bin/* "${REPO_DIR}"/wrappers/* $(ls "${REPO_DIR}"/lib/*.sh | grep -v '/core\.sh$') \
 		$(ls "${REPO_DIR}"/tests/* | grep -v '/layout\.test\.sh$') \
 		|| fail "a data or sources path is hardcoded instead of using its variable"
 }
